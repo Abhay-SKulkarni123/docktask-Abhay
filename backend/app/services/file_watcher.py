@@ -33,6 +33,7 @@ from backend.app.services.analysis import analyze_text
 from backend.app.services.evidence_extraction import extract_evidence_from_document
 from backend.app.services.deliverable_service import generate_deliverable
 from backend.app.services.vector_store import VectorStore
+from backend.app.services.conflict_service import detect_conflicts
 
 logger = logging.getLogger(__name__)
 
@@ -203,6 +204,19 @@ class FileWatcher:
                     vector_store.index_document(document)
                 except Exception as exc:
                     logger.warning("Vector indexing failed for %s: %s", file_path, exc)
+
+                # Surface contradictions against existing documents.
+                # Conflicts are recorded, never silently resolved.
+                try:
+                    conflicts = detect_conflicts(db, self._run_id)
+                    if conflicts:
+                        logger.info(
+                            "Detected %d conflict(s) after arrival of %s",
+                            len(conflicts),
+                            file_path,
+                        )
+                except Exception as exc:
+                    logger.warning("Conflict detection failed for %s: %s", file_path, exc)
 
                 # Regenerate deliverable (incremental update)
                 try:

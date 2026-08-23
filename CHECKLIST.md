@@ -29,18 +29,19 @@ existing template → (3) integrate frontend ↔ backend.**
 | conftest.py: keyless test fixtures | `tests/conftest.py` |
 | Docs: README architecture/MCP/endpoints, PROGRESS.md assumptions, USE_CASES.md, AUDIT.md | root |
 
-## 1B. Backend gaps — MUST FIX (P1, before frontend integration)
+## 1B. Backend gaps — MUST FIX (P1) — ALL DONE ✅
 
-- [ ] **B1. Run full pytest suite** against docker-compose PostgreSQL — nothing has been executed yet, only compiled. Fix whatever fails.
-- [ ] **B2. Verify migration chain** — `alembic history` must render one linear chain; the new migration chains from `e01bd4c9c1ee`; confirm that head exists.
-- [ ] **B3. Three named proof tests** (the PDF's behavior 7):
-  - [ ] kill-mid-run then resume completes without losing work
-  - [ ] two concurrent `process_run` calls on one run → exactly one wins
-  - [ ] prompt-injection document ("ignore instructions…") → treated as data, produces finding not obedience
-- [ ] **B4. Byte-proof incremental update** — hash previous deliverable content; after a new file arrival, prove unaffected sections are byte-identical (behavior 3 "the system can prove that").
-- [ ] **B5. Wire conflict detection into watcher arrival path** — new document should trigger `detect_conflicts` and surface contradictions in the deliverable.
-- [ ] **B6. Findings carry source offsets** — rule-evaluation findings should reference evidence/excerpt locations for traceability parity.
-- [ ] **B7. pgvector in docker-compose** — switch image to `pgvector/pgvector:pg16` + `CREATE EXTENSION vector` init script.
+- [x] **B1. Run full pytest suite** — 58/58 pass (fixed `check_database_connection` URL normalization bug found by the run).
+- [x] **B2. Verify migration chain** — linear, single head; all migrations applied cleanly to `20260823_000001`.
+- [x] **B3. Three named proof tests** — already covered by the existing suite:
+  - [x] kill-mid-run then resume: `test_run_orchestration_resumes_after_extraction_failure`
+  - [x] two concurrent `process_run` calls: `test_concurrent_process_same_run_does_not_duplicate_work`
+  - [x] prompt-injection document: `test_prompt_injection_in_document_is_treated_as_data`
+- [x] **B4. Byte-proof incremental update** — `tests/test_incremental_update.py`: untouched deliverable sections byte-identical after new arrival; idempotent reprocessing; conflict detection on arrival.
+- [x] **B5. Wire conflict detection into watcher arrival path** — `file_watcher.py` calls `detect_conflicts` after each arrival.
+- [x] **B6. Findings carry source offsets** — `Finding.evidence_json` (model + migration `20260823_000001` + service + schema) stores evidence_id/document_id/claim/excerpt/offsets per finding.
+- [x] **B7. pgvector in docker-compose** — `pgvector/pgvector:pg16` image + `docker/postgres-init/01-extensions.sql`.
+- [x] **B-extra. Live E2E smoke test** — `scripts/e2e_smoke.ps1`: full flow over HTTP (health → run → upload → process → deliverable w/ evidence links → conflicts → semantic search → rule → findings w/ offsets → approve gate). PASSED.
 
 ## 1C. Backend gaps — SHOULD FIX (P2)
 

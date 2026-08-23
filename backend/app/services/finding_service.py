@@ -7,9 +7,42 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.app.models.conflict import Conflict
+from backend.app.models.evidence import Evidence
 from backend.app.models.finding import Finding
 from backend.app.models.rule import Rule
 from backend.app.services.rule_evaluation import evaluate_run_rules
+
+
+def _evidence_references(
+    db: Session,
+    evidence_ids: list,
+) -> list[dict]:
+    """
+    Resolve evidence IDs into traceability references for a finding.
+
+    Each reference carries the claim, excerpt, and character offsets
+    so a reviewer can jump to the exact source location.
+    """
+    references: list[dict] = []
+
+    for evidence_id in evidence_ids:
+        item = db.get(Evidence, evidence_id)
+
+        if item is None:
+            continue
+
+        references.append(
+            {
+                "evidence_id": str(item.id),
+                "document_id": str(item.document_id),
+                "claim": item.claim,
+                "excerpt": item.excerpt,
+                "start_offset": item.start_offset,
+                "end_offset": item.end_offset,
+            }
+        )
+
+    return references
 
 
 def list_findings(
@@ -119,6 +152,10 @@ def generate_findings(
             status="open",
             source_type="rule",
             source_id=rule.id,
+            evidence_json=_evidence_references(
+                db,
+                evaluation.get("evidence_ids", []),
+            ),
         )
 
         db.add(finding)

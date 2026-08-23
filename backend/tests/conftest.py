@@ -22,7 +22,7 @@ import os
 
 if "DATABASE_URL" not in os.environ:
     os.environ["DATABASE_URL"] = (
-        "postgresql+psycopg2://superdocs:superdocs@localhost:5432/superdocs"
+        "postgresql+psycopg2://superdocs:superdocs_dev@localhost:5433/superdocs"
     )
 
 # Force no live API keys during tests — deterministic fallbacks only.

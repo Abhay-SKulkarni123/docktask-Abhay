@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -16,5 +17,6 @@ class FindingResponse(BaseModel):
     status: str
     source_type: str
     source_id: UUID
+    evidence_json: list[dict[str, Any]] | None = None
     created_at: datetime
     resolved_at: datetime | None
