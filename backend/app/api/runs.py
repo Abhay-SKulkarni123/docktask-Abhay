@@ -1,9 +1,11 @@
 import uuid
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from backend.app.db.session import get_db
+from backend.app.db.session import get_db, SessionLocal
 from backend.app.schemas.run import RunResponse
 from backend.app.services.orchestrator import (
     OrchestrationError,
@@ -11,9 +13,30 @@ from backend.app.services.orchestrator import (
     process_run,
     reject_run,
 )
-from backend.app.services.run_service import create_run, get_run
+from backend.app.services.run_service import create_run, get_run, list_runs
 from backend.app.schemas.conflict import ConflictResponse
 from backend.app.services.conflict_service import detect_conflicts, list_conflicts
+from backend.app.schemas.deliverable import DeliverableResponse
+from backend.app.services.deliverable_service import (
+    generate_deliverable,
+    get_deliverable,
+    list_deliverables,
+)
+from backend.app.services.file_watcher import FileWatcher, start_watcher
+
+
+# Track active watchers by run_id
+_active_watchers: dict[str, FileWatcher] = {}
+
+
+class WatcherStartRequest(BaseModel):
+    watch_dir: str
+
+
+class WatcherStatusResponse(BaseModel):
+    run_id: str
+    active: bool
+    watch_dir: str | None = None
 
 
 router = APIRouter(
@@ -31,6 +54,16 @@ def create_new_run(
     db: Session = Depends(get_db),
 ) -> RunResponse:
     return create_run(db)
+
+
+@router.get(
+    "",
+    response_model=list[RunResponse],
+)
+def list_existing_runs(
+    db: Session = Depends(get_db),
+) -> list[RunResponse]:
+    return list_runs(db)
 
 
 @router.get(
@@ -140,3 +173,153 @@ def detect_run_conflicts(
     db: Session = Depends(get_db),
 ) -> list[ConflictResponse]:
     return detect_conflicts(db, run_id)
+
+
+@router.post(
+    "/{run_id}/deliverable",
+    response_model=DeliverableResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def generate_run_deliverable(
+    run_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> DeliverableResponse:
+    run = get_run(db, run_id)
+
+    if run is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Run not found",
+        )
+
+    try:
+        return generate_deliverable(db, run_id)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+
+
+@router.get(
+    "/{run_id}/deliverable",
+    response_model=DeliverableResponse | None,
+)
+def get_run_deliverable(
+    run_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> DeliverableResponse | None:
+    run = get_run(db, run_id)
+
+    if run is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Run not found",
+        )
+
+    return get_deliverable(db, run_id)
+
+
+@router.post(
+    "/{run_id}/watch",
+    response_model=WatcherStatusResponse,
+)
+def start_run_watcher(
+    run_id: uuid.UUID,
+    payload: WatcherStartRequest,
+    db: Session = Depends(get_db),
+) -> WatcherStatusResponse:
+    run = get_run(db, run_id)
+
+    if run is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Run not found",
+        )
+
+    run_key = str(run_id)
+
+    if run_key in _active_watchers:
+        return WatcherStatusResponse(
+            run_id=run_key,
+            active=True,
+            watch_dir=_active_watchers[run_key]._watch_dir,
+        )
+
+    watcher = start_watcher(
+        db_factory=SessionLocal,
+        watch_dir=payload.watch_dir,
+        run_id=run_id,
+    )
+
+    _active_watchers[run_key] = watcher
+
+    return WatcherStatusResponse(
+        run_id=run_key,
+        active=True,
+        watch_dir=payload.watch_dir,
+    )
+
+
+@router.post(
+    "/{run_id}/watch/stop",
+    response_model=WatcherStatusResponse,
+)
+def stop_run_watcher(
+    run_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> WatcherStatusResponse:
+    run = get_run(db, run_id)
+
+    if run is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Run not found",
+        )
+
+    run_key = str(run_id)
+
+    if run_key in _active_watchers:
+        watcher = _active_watchers.pop(run_key)
+        watcher.stop()
+        return WatcherStatusResponse(
+            run_id=run_key,
+            active=False,
+        )
+
+    return WatcherStatusResponse(
+        run_id=run_key,
+        active=False,
+    )
+
+
+@router.get(
+    "/{run_id}/watch",
+    response_model=WatcherStatusResponse,
+)
+def get_run_watcher(
+    run_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> WatcherStatusResponse:
+    run = get_run(db, run_id)
+
+    if run is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Run not found",
+        )
+
+    run_key = str(run_id)
+
+    if run_key in _active_watchers:
+        watcher = _active_watchers[run_key]
+        return WatcherStatusResponse(
+            run_id=run_key,
+            active=True,
+            watch_dir=str(watcher._watch_dir),
+        )
+
+    return WatcherStatusResponse(
+        run_id=run_key,
+        active=False,
+    )

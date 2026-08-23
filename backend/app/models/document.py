@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, Text
+from sqlalchemy import DateTime, ForeignKey, JSON, String, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -76,6 +76,17 @@ class Document(Base):
     )
 
     sentence_count: Mapped[int | None] = mapped_column(
+        nullable=True,
+    )
+
+    # LLM-extracted structured data
+    key_entities: Mapped[list | None] = mapped_column(
+        JSON,
+        nullable=True,
+    )
+
+    claims: Mapped[list | None] = mapped_column(
+        JSON,
         nullable=True,
     )
 

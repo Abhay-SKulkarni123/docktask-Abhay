@@ -13,6 +13,8 @@ def analyze_document(state: DocumentState) -> DocumentState:
         "word_count": result.word_count,
         "character_count": result.character_count,
         "sentence_count": result.sentence_count,
+        "key_entities": result.key_entities,
+        "claims": result.claims,
         "status": "analyzed",
     }
 

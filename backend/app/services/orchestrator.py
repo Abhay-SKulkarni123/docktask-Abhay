@@ -11,9 +11,17 @@ from backend.app.models.run import (
     RunStatus,
 )
 from backend.app.services.extraction import extract_text
+from backend.app.services.evidence_extraction import extract_evidence_from_document
+from backend.app.services.deliverable_service import generate_deliverable
+from backend.app.services.vector_store import VectorStore
 from backend.app.agents.workflow import document_workflow
+from backend.app.services.llm import get_llm_client, is_llm_available
 
 import json
+import logging
+import time
+
+logger = logging.getLogger(__name__)
 
 
 class OrchestrationError(Exception):
@@ -46,6 +54,28 @@ def _get_documents(
         )
 
     return documents
+
+
+def _track_cost(run: Run, stage: str, start_time: float) -> None:
+    """Update cost and timing observability fields on the run."""
+    elapsed_ms = (time.time() - start_time) * 1000
+
+    if run.stage_timings_json is None:
+        run.stage_timings_json = {}
+
+    run.stage_timings_json[stage] = {
+        "duration_ms": round(elapsed_ms, 2),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+
+    if run.total_duration_ms is None:
+        run.total_duration_ms = 0.0
+    run.total_duration_ms += elapsed_ms
+
+    # If LLM is available, record model info
+    if is_llm_available():
+        client = get_llm_client()
+        run.model_name = client.model
 
 
 def process_run(db: Session, run_id: UUID) -> Run:
@@ -138,6 +168,8 @@ def process_run(db: Session, run_id: UUID) -> Run:
 
             db.commit()
 
+        extract_start = time.time()
+
         for document in documents:
             metadata = {}
 
@@ -173,16 +205,21 @@ def process_run(db: Session, run_id: UUID) -> Run:
 
             db.commit()
 
+        _track_cost(run, "extract", extract_start)
+        db.commit()
 
         # Only advance the RUN after every document has
         # successfully completed extraction.
         run.current_stage = ProcessingStage.ANALYZE
         run.updated_at = datetime.now(timezone.utc)
         db.commit()
+
         # ---------------------------------------------------------
         # Analysis stage
         # ---------------------------------------------------------
         if run.current_stage == ProcessingStage.ANALYZE:
+            analyze_start = time.time()
+
             for document in documents:
                 # Resume support:
                 # skip documents that were already analyzed.
@@ -217,8 +254,73 @@ def process_run(db: Session, run_id: UUID) -> Run:
                     "sentence_count"
                 ]
 
+                # Store LLM-extracted structured data
+                document.key_entities = analysis_result.get("key_entities")
+                document.claims = analysis_result.get("claims")
+
                 # Persist each document immediately.
                 db.commit()
+
+                # -------------------------------------------------
+                # Evidence extraction stage (per document)
+                # -------------------------------------------------
+                evidence_items = extract_evidence_from_document(
+                    db, document
+                )
+
+                logger.info(
+                    "Extracted %d evidence items from document %s",
+                    len(evidence_items),
+                    document.id,
+                )
+
+            _track_cost(run, "analyze", analyze_start)
+            db.commit()
+
+            # -------------------------------------------------
+            # Vector indexing stage
+            # -------------------------------------------------
+            vector_start = time.time()
+
+            try:
+                vector_store = VectorStore(db)
+                indexed = vector_store.index_run_documents(run.id)
+                logger.info(
+                    "Indexed %d documents for vector search in run %s",
+                    indexed,
+                    run.id,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "Vector indexing failed for run %s: %s",
+                    run.id,
+                    exc,
+                )
+
+            _track_cost(run, "vector_index", vector_start)
+            db.commit()
+
+            # -------------------------------------------------
+            # Deliverable generation stage
+            # -------------------------------------------------
+            deliverable_start = time.time()
+
+            try:
+                deliverable = generate_deliverable(db, run.id)
+                logger.info(
+                    "Generated deliverable %s for run %s",
+                    deliverable.id,
+                    run.id,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "Deliverable generation failed for run %s: %s",
+                    run.id,
+                    exc,
+                )
+
+            _track_cost(run, "deliverable", deliverable_start)
+            db.commit()
 
             # All analysis is complete.
             run.current_stage = ProcessingStage.REVIEW

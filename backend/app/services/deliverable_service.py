@@ -1,0 +1,294 @@
+"""
+Deliverable generation service.
+
+Produces a grounded deliverable (register, brief, or report) from a run's
+documents and evidence. Every claim in the deliverable traces to the exact
+evidence items that support it.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from backend.app.models.deliverable import Deliverable
+from backend.app.models.document import Document
+from backend.app.models.evidence import Evidence
+from backend.app.models.run import Run
+from backend.app.services.llm import get_llm_client, is_llm_available
+
+logger = logging.getLogger(__name__)
+
+
+def _gather_evidence(db: Session, run_id: UUID) -> list[Evidence]:
+    """Collect all evidence items for a run, ordered by document."""
+    statement = (
+        select(Evidence)
+        .join(Document, Evidence.document_id == Document.id)
+        .where(Document.run_id == run_id)
+        .order_by(Document.created_at.asc(), Evidence.created_at.asc())
+    )
+    return list(db.scalars(statement).all())
+
+
+def _gather_documents(db: Session, run_id: UUID) -> list[Document]:
+    """Collect all documents for a run."""
+    statement = (
+        select(Document)
+        .where(Document.run_id == run_id)
+        .order_by(Document.created_at.asc())
+    )
+    return list(db.scalars(statement).all())
+
+
+def _deterministic_deliverable(
+    documents: list[Document],
+    evidence: list[Evidence],
+) -> tuple[str, list[dict[str, Any]]]:
+    """
+    Generate a deterministic deliverable without an LLM.
+
+    Returns (content, evidence_links) where evidence_links maps each
+    claim in the content to the evidence IDs that support it.
+    """
+    lines: list[str] = []
+    evidence_links: list[dict[str, Any]] = []
+
+    lines.append("# Document Analysis Report")
+    lines.append("")
+    lines.append("## Source Documents")
+    lines.append("")
+
+    for doc in documents:
+        lines.append(f"### {doc.filename}")
+        lines.append("")
+        if doc.summary:
+            lines.append(f"**Summary:** {doc.summary}")
+            lines.append("")
+        if doc.key_entities:
+            lines.append("**Key Entities:**")
+            for entity in doc.key_entities:
+                lines.append(f"- {entity}")
+            lines.append("")
+        if doc.extracted_text:
+            preview = doc.extracted_text[:500]
+            lines.append(f"**Content preview:** {preview}")
+            lines.append("")
+
+    lines.append("## Evidence Register")
+    lines.append("")
+
+    for item in evidence:
+        lines.append(f"### Evidence: {item.claim}")
+        lines.append("")
+        lines.append(f"**Excerpt:** {item.excerpt}")
+        if item.start_offset is not None:
+            lines.append(f"**Location:** offset {item.start_offset}-{item.end_offset}")
+        lines.append("")
+
+        evidence_links.append({
+            "claim": item.claim,
+            "evidence_id": str(item.id),
+            "document_id": str(item.document_id),
+        })
+
+    lines.append("## Key Findings")
+    lines.append("")
+
+    # Summarize claims from evidence
+    seen_subjects: set[str] = set()
+    for item in evidence:
+        subject = item.claim.split(" is ")[0] if " is " in item.claim else "document"
+        if subject not in seen_subjects:
+            seen_subjects.add(subject)
+            lines.append(f"- **{subject}:** {item.claim}")
+            evidence_links.append({
+                "claim": f"{subject} finding",
+                "evidence_id": str(item.id),
+                "document_id": str(item.document_id),
+            })
+
+    content = "\n".join(lines)
+    return content, evidence_links
+
+
+def _llm_deliverable(
+    documents: list[Document],
+    evidence: list[Evidence],
+) -> tuple[str, list[dict[str, Any]]]:
+    """
+    Generate a grounded deliverable using the LLM.
+
+    The LLM is given all evidence items and asked to produce a structured
+    report. Each claim in the report is then traced back to the evidence
+    that supports it.
+    """
+    client = get_llm_client()
+
+    # Build the evidence context
+    evidence_context = "\n\n".join(
+        f"[Evidence {i+1}] Claim: {item.claim}\n"
+        f"Excerpt: {item.excerpt}\n"
+        f"Document ID: {item.document_id}"
+        for i, item in enumerate(evidence)
+    )
+
+    document_summaries = "\n\n".join(
+        f"Document: {doc.filename}\nSummary: {doc.summary or 'N/A'}"
+        for doc in documents
+    )
+
+    prompt = f"""
+You are a document analysis assistant. Based on the following evidence items
+extracted from a set of related documents, produce a structured report.
+
+The report should include:
+1. A title
+2. An executive summary
+3. A findings section with each finding clearly stated
+4. An evidence register showing where each finding comes from
+
+Every finding MUST be traceable to specific evidence items. Do not invent
+facts that are not supported by the evidence. If evidence is insufficient
+for a claim, say so explicitly.
+
+Document summaries:
+---
+{document_summaries}
+---
+
+Evidence items:
+---
+{evidence_context}
+---
+
+Return your report as Markdown. Use [EVIDENCE:N] markers to indicate which
+evidence item supports each finding, where N is the evidence number.
+"""
+
+    result = client.chat(
+        messages=[
+            {
+                "role": "system",
+                "content": (
+                    "You are a precise document analysis assistant. "
+                    "Produce structured reports that trace every claim "
+                    "to supporting evidence. Never invent facts."
+                ),
+            },
+            {"role": "user", "content": prompt},
+        ],
+        temperature=0.1,
+        max_tokens=8000,
+    )
+
+    content = result.text
+
+    # Parse [EVIDENCE:N] markers to build evidence links
+    import re
+
+    evidence_links: list[dict[str, Any]] = []
+    for match in re.finditer(r"\[EVIDENCE:(\d+)\]", content):
+        evidence_index = int(match.group(1)) - 1
+        if 0 <= evidence_index < len(evidence):
+            item = evidence[evidence_index]
+            evidence_links.append({
+                "claim": f"Evidence {evidence_index + 1}",
+                "evidence_id": str(item.id),
+                "document_id": str(item.document_id),
+            })
+
+    # If no markers found, link all evidence to the report
+    if not evidence_links and evidence:
+        for i, item in enumerate(evidence):
+            evidence_links.append({
+                "claim": f"Evidence {i + 1}",
+                "evidence_id": str(item.id),
+                "document_id": str(item.document_id),
+            })
+
+    return content, evidence_links
+
+
+def generate_deliverable(
+    db: Session,
+    run_id: UUID,
+    title: str | None = None,
+) -> Deliverable:
+    """
+    Generate a grounded deliverable for a run.
+
+    The deliverable is a structured report where every claim traces to
+    the exact evidence items that support it.
+    """
+    run = db.get(Run, run_id)
+    if run is None:
+        raise ValueError(f"Run {run_id} not found")
+
+    documents = _gather_documents(db, run_id)
+    evidence = _gather_evidence(db, run_id)
+
+    if not documents:
+        raise ValueError(f"No documents found for run {run_id}")
+
+    if title is None:
+        title = f"Analysis Report — Run {run_id}"
+
+    if is_llm_available() and evidence:
+        content, evidence_links = _llm_deliverable(documents, evidence)
+    else:
+        content, evidence_links = _deterministic_deliverable(documents, evidence)
+
+    # Check for existing deliverable (idempotent)
+    existing = db.scalar(
+        select(Deliverable).where(Deliverable.run_id == run_id)
+    )
+
+    if existing:
+        existing.title = title
+        existing.content = content
+        existing.evidence_links = evidence_links
+        existing.status = "draft"
+        existing.updated_at = run.updated_at
+        db.commit()
+        db.refresh(existing)
+        return existing
+
+    deliverable = Deliverable(
+        run_id=run_id,
+        title=title,
+        content=content,
+        evidence_links=evidence_links,
+        conflicts=None,
+        status="draft",
+    )
+
+    db.add(deliverable)
+    db.commit()
+    db.refresh(deliverable)
+
+    logger.info("Generated deliverable %s for run %s", deliverable.id, run_id)
+
+    return deliverable
+
+
+def get_deliverable(db: Session, run_id: UUID) -> Deliverable | None:
+    """Get the deliverable for a run, if one exists."""
+    return db.scalar(
+        select(Deliverable).where(Deliverable.run_id == run_id)
+    )
+
+
+def list_deliverables(db: Session, run_id: UUID) -> list[Deliverable]:
+    """List all deliverables for a run."""
+    statement = (
+        select(Deliverable)
+        .where(Deliverable.run_id == run_id)
+        .order_by(Deliverable.created_at.asc())
+    )
+    return list(db.scalars(statement).all())

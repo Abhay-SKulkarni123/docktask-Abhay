@@ -1,0 +1,224 @@
+"""
+Vector store service for semantic retrieval.
+
+Uses pgvector (PostgreSQL vector extension) for storing and querying
+document embeddings. Falls back to in-memory storage when pgvector
+is not available, so the system works without a database extension.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import os
+from typing import Any
+
+from sqlalchemy import select, text
+from sqlalchemy.orm import Session
+
+from backend.app.models.document import Document
+from backend.app.services.llm import get_llm_client, is_llm_available
+
+logger = logging.getLogger(__name__)
+
+
+class VectorStore:
+    """
+    Manages document embeddings in PostgreSQL with pgvector.
+
+    If pgvector is not installed, falls back to a deterministic
+    in-memory store so the system remains functional.
+    """
+
+    EMBEDDING_DIM = 384  # Match text-embedding-3-small
+
+    def __init__(self, db: Session) -> None:
+        self._db = db
+        self._use_pgvector = self._check_pgvector()
+
+    def _check_pgvector(self) -> bool:
+        """Check if the pgvector extension is available."""
+        try:
+            result = self._db.execute(
+                text("SELECT extname FROM pg_extension WHERE extname = 'vector'")
+            )
+            return result.fetchone() is not None
+        except Exception:
+            return False
+
+    def _ensure_vector_column(self) -> None:
+        """Ensure the documents table has a vector column for embeddings."""
+        if not self._use_pgvector:
+            return
+
+        try:
+            self._db.execute(
+                text(
+                    "ALTER TABLE documents ADD COLUMN IF NOT EXISTS "
+                    "embedding vector(384)"
+                )
+            )
+            self._db.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_documents_embedding "
+                    "ON documents USING hnsw (embedding vector_l2_ops)"
+                )
+            )
+            self._db.commit()
+        except Exception as exc:
+            logger.warning("Could not create vector column: %s", exc)
+            self._use_pgvector = False
+
+    def embed_text(self, text: str) -> list[float]:
+        """Generate an embedding for a single text."""
+        client = get_llm_client()
+        embeddings = client.embed([text])
+        return embeddings[0]
+
+    def embed_documents(self, documents: list[Document]) -> list[list[float]]:
+        """Generate embeddings for multiple documents."""
+        client = get_llm_client()
+        texts = [
+            doc.extracted_text or doc.summary or ""
+            for doc in documents
+        ]
+        return client.embed(texts)
+
+    def index_document(self, document: Document) -> None:
+        """Index a single document's embedding."""
+        if not document.extracted_text:
+            return
+
+        self._ensure_vector_column()
+
+        if self._use_pgvector:
+            embedding = self.embed_text(document.extracted_text)
+            self._db.execute(
+                text(
+                    "UPDATE documents SET embedding = :embedding "
+                    "WHERE id = :doc_id"
+                ),
+                {
+                    "embedding": str(embedding),
+                    "doc_id": str(document.id),
+                },
+            )
+            self._db.commit()
+        else:
+            # Fallback: store embedding in metadata_json
+            import json
+
+            metadata = {}
+            if document.metadata_json:
+                try:
+                    metadata = json.loads(document.metadata_json)
+                except json.JSONDecodeError:
+                    metadata = {}
+
+            embedding = self.embed_text(document.extracted_text)
+            metadata["embedding"] = embedding
+            document.metadata_json = json.dumps(metadata)
+            self._db.commit()
+
+    def index_run_documents(self, run_id: Any) -> int:
+        """Index all documents in a run. Returns count of indexed docs."""
+        documents = (
+            self._db.query(Document)
+            .filter(Document.run_id == run_id)
+            .all()
+        )
+
+        count = 0
+        for doc in documents:
+            if doc.extracted_text:
+                self.index_document(doc)
+                count += 1
+
+        return count
+
+    def similarity_search(
+        self,
+        query: str,
+        run_id: Any,
+        limit: int = 5,
+    ) -> list[tuple[Document, float]]:
+        """
+        Find documents most similar to the query text.
+
+        Returns a list of (document, similarity_score) tuples.
+        """
+        if not self._use_pgvector:
+            return self._similarity_search_fallback(query, run_id, limit)
+
+        self._ensure_vector_column()
+
+        query_embedding = self.embed_text(query)
+
+        result = self._db.execute(
+            text(
+                "SELECT id, 1 - (embedding <=> :query_vec) AS similarity "
+                "FROM documents "
+                "WHERE run_id = :run_id AND embedding IS NOT NULL "
+                "ORDER BY similarity DESC "
+                "LIMIT :limit"
+            ),
+            {
+                "query_vec": str(query_embedding),
+                "run_id": str(run_id),
+                "limit": limit,
+            },
+        )
+
+        rows = result.fetchall()
+        doc_ids = [row[0] for row in rows]
+        scores = {str(row[0]): row[1] for row in rows}
+
+        documents = (
+            self._db.query(Document)
+            .filter(Document.id.in_(doc_ids))
+            .all()
+        )
+
+        return [
+            (doc, scores.get(str(doc.id), 0.0))
+            for doc in documents
+        ]
+
+    def _similarity_search_fallback(
+        self,
+        query: str,
+        run_id: Any,
+        limit: int = 5,
+    ) -> list[tuple[Document, float]]:
+        """Fallback similarity search using keyword matching."""
+        import json
+
+        documents = (
+            self._db.query(Document)
+            .filter(Document.run_id == run_id)
+            .all()
+        )
+
+        query_terms = set(query.lower().split())
+        results: list[tuple[Document, float]] = []
+
+        for doc in documents:
+            text = doc.extracted_text or doc.summary or ""
+            doc_terms = set(text.lower().split())
+
+            if not query_terms:
+                continue
+
+            overlap = len(query_terms & doc_terms)
+            total = len(query_terms | doc_terms)
+            score = overlap / total if total > 0 else 0.0
+
+            if score > 0:
+                results.append((doc, score))
+
+        results.sort(key=lambda x: x[1], reverse=True)
+        return results[:limit]
+
+    def is_available(self) -> bool:
+        """Check if vector search is available."""
+        return self._use_pgvector or is_llm_available()

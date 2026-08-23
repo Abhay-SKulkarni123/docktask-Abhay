@@ -6,6 +6,7 @@ class Settings(BaseSettings):
     database_url: str
 
     openai_api_key: str = ""
+    superdocs_api_key: str = ""
     supervisor_api_key: str = ""
 
     model_config = SettingsConfigDict(

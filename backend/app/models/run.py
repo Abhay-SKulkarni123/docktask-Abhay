@@ -93,6 +93,12 @@ class Run(Base):
         cascade="all, delete-orphan",
     )
 
+    deliverables: Mapped[list["Deliverable"]] = relationship(
+        "Deliverable",
+        back_populates="run",
+        cascade="all, delete-orphan",
+    )
+
     # Phase 21: cost and timing observability
 
     stage_timings_json: Mapped[dict | None] = mapped_column(
