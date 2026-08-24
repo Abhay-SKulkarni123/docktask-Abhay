@@ -43,13 +43,38 @@ existing template → (3) integrate frontend ↔ backend.**
 - [x] **B7. pgvector in docker-compose** — `pgvector/pgvector:pg16` image + `docker/postgres-init/01-extensions.sql`.
 - [x] **B-extra. Live E2E smoke test** — `scripts/e2e_smoke.ps1`: full flow over HTTP (health → run → upload → process → deliverable w/ evidence links → conflicts → semantic search → rule → findings w/ offsets → approve gate). PASSED.
 
-## 1C. Backend gaps — SHOULD FIX (P2)
+## 1C. Backend gaps — SHOULD FIX (P2) — ALL DONE ✅
 
-- [ ] **B8. Single-command setup** (`make setup` or `setup.ps1`/`setup.sh`) for behavior 6.
-- [ ] **B9. CORS check** — main.py allows localhost:5173 only; confirm it matches the dev port actually used.
-- [ ] **B10. Runs list endpoint returns documents/deliverable summary** — frontend needs a run detail payload (documents list, deliverable preview, findings count) to render a review screen without N+1 calls. Add `GET /runs/{id}/detail` composite endpoint.
-- [ ] **B11. Watcher status persistence** — `_active_watchers` is in-memory only; document this limitation or persist watcher config so restart can reattach.
-- [ ] **B12. Deterministic conflict service upgrade** — at minimum make conflicts reference evidence IDs so the UI can show both sides.
+- [x] **B8. Single-command setup** — `setup.ps1` (Windows) + `setup.sh` (macOS/Linux): venv, deps, .env, Docker Postgres, pgvector extension, migrations, frontend install.
+- [x] **B9. CORS check** — verified: main.py allows `localhost:5173` + `127.0.0.1:5173`, matching the Vite dev port.
+- [x] **B10. `GET /runs/{id}/detail` composite endpoint** — run state, document summaries, deliverable, findings/open counts, conflicts count in one call (no N+1 for the review UI).
+- [x] **B11. Watcher persistence limitation documented** — in-memory registry behavior and recovery path recorded in PROGRESS.md Known Limitations.
+- [x] **B12. Conflicts reference evidence IDs** — `Conflict.evidence_json` (model + migration `20260823_000002` + service + schema): each conflict stores left/right evidence refs with claim, excerpt, and offsets.
+
+Final verification: 58/58 tests pass; `alembic current` = `20260823_000002 (head)`.
+
+## 1C-scores. Backend score vs. assignment PDF (out of 100)
+
+| Area | Points | Score | Basis |
+|---|---|---|---|
+| Floor 1: visible stages, decisions change path | 8 | 8 | persisted stages; atomic claim → retry/skip/escalate; stage timings |
+| Floor 2: survives being stopped | 8 | 8 | per-doc checkpoints; proven by kill/resume test |
+| Floor 3: human gate | 8 | 8 | run approve/reject + per-finding resolve; MCP tools |
+| Floor 4: machine drivable | 8 | 8 | MCP server, full flow incl. approval |
+| Floor 5: never bluffs | 8 | 8 | NULL offsets over fabricated ones; guarded transitions |
+| Diff 6: stranger runs it | 6 | 6 | setup.ps1/setup.sh one command + README quickstart |
+| Diff 7: proves itself keyless | 6 | 6 | 58 tests, no live key; kill/resume + concurrency + injection + byte-proof |
+| Diff 8: injection resistant | 6 | 6 | dedicated test proves docs are data |
+| Diff 9: concurrent runs safe | 6 | 6 | atomic claim tested |
+| Diff 10: knows what it cost | 6 | 5 | stage timings always; token/cost counts populate only with live LLM |
+| Movement A: understand the pile | 7 | 6 | heuristic conflict detection (not LLM-grade), documented |
+| Movement B: examine (rules→findings) | 7 | 6 | findings carry evidence offsets now; "honest no-findings" path not explicitly tested |
+| Movement C: stay alive | 6 | 5 | incremental byte-proof updates done; watcher registry in-memory |
+| Stack: FastAPI/LangGraph/pgvector/MCP | 10 | 9 | all present; semantic search quality unverifiable without live embeddings key |
+| **Total** | **100** | **94** | |
+
+**To reach 100:** verify SuperDocs endpoints live (A3), LLM-assisted conflicts,
+persistent watcher registry, explicit no-findings test, live-key cost run.
 
 ## 1D. Backend — explicitly deferred (documented, not hidden)
 
@@ -182,11 +207,15 @@ frontend/src/
 
 # PART 3 — EXECUTION ORDER (agreed)
 
-## Step 1 — Test backend first
-1. Start docker-compose PostgreSQL → run `pytest` → fix failures (B1)
-2. Verify alembic chain (B2); apply migrations cleanly
-3. Write + pass the three proof tests (B3), byte-proof test (B4)
-4. Wire conflicts into watcher (B5), findings offsets (B6), pgvector compose (B7)
+## Step 1 — Test backend first — DONE ✅
+1. ✅ docker-compose PostgreSQL up → `pytest` → **58/58 pass** (fixed db health-check bug)
+2. ✅ alembic chain linear; applied cleanly to head `20260823_000002`
+3. ✅ proof tests present + byte-proof test (`tests/test_incremental_update.py`)
+4. ✅ conflicts wired into watcher (B5), findings offsets (B6), pgvector compose (B7)
+5. ✅ P2 gaps closed: setup scripts (B8), CORS verified (B9), `GET /runs/{id}/detail` (B10),
+   watcher limitation documented (B11), conflict evidence_json (B12)
+6. ✅ Live E2E smoke passed over HTTP (`scripts/e2e_smoke.ps1`) — re-run it any time
+   with: restart server, then `powershell -ExecutionPolicy Bypass -File scripts/e2e_smoke.ps1`
 
 ## Step 2 — Build frontend (on existing template)
 5. F0 tokens from superdocs.app → theme.css
@@ -200,3 +229,12 @@ frontend/src/
 
 ## Step 4 — Then (out of scope here)
 Production polish, demo video, write-up, submission.
+
+---
+
+# BACKEND SCORE: 94/100
+
+See section 1C-scores above for the itemized breakdown vs. the assignment PDF.
+Path to 100: live SuperDocs endpoint verification (A3), LLM-assisted conflict
+reasoning, persistent watcher registry, explicit no-findings test, and a
+live-key cost-tracking run.

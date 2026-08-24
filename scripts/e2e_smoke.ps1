@@ -44,6 +44,12 @@ Write-Host "deliverable_id=$($deliv.id) title=$($deliv.title)"
 Write-Host "evidence_links=$(@($deliv.evidence_links).Count)"
 Write-Host ($deliv.content.Substring(0, [Math]::Min(300, $deliv.content.Length)))
 
+# 4b. Composite run detail (B10)
+Step "4b. Run detail composite"
+$detail = (curl.exe -s "$base/runs/$runId/detail") | ConvertFrom-Json
+Write-Host "documents=$(@($detail.documents).Count) findings=$($detail.findings_count) open=$($detail.open_findings_count) conflicts=$($detail.conflicts_count)"
+if ($null -eq $detail.deliverable) { throw "Expected deliverable in run detail" }
+
 # 5. Conflicts
 Step "5. Conflicts"
 $conflicts = (curl.exe -s "$base/runs/$runId/conflicts") | ConvertFrom-Json

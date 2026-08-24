@@ -98,6 +98,12 @@ noted honestly rather than half-implemented.
 ## Known Limitations
 
 1. Deterministic summaries are first-sentence extracts, not true summaries.
+0. File watcher registry is in-memory: active watchers (`_active_watchers`
+   in `api/runs.py`) do not survive an API restart. A restarted server
+   reports watchers as inactive; re-issuing `POST /runs/{id}/watch` with
+   the same directory resumes processing (checksum dedup prevents
+   double-processing of files already ingested). Persisting watcher config
+   is future work.
 2. Conflict detection (`conflict_service`) predates the LLM layer and uses
    value-equality heuristics; LLM-assisted conflict reasoning is future work.
 3. Cost tracking records stage timings always, but token counts only populate

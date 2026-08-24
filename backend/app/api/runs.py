@@ -6,6 +6,9 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from backend.app.db.session import get_db, SessionLocal
+from backend.app.models.document import Document
+from backend.app.models.finding import Finding
+from backend.app.models.conflict import Conflict
 from backend.app.schemas.run import RunResponse
 from backend.app.services.orchestrator import (
     OrchestrationError,
@@ -37,6 +40,37 @@ class WatcherStatusResponse(BaseModel):
     run_id: str
     active: bool
     watch_dir: str | None = None
+
+
+class DocumentSummary(BaseModel):
+    id: uuid.UUID
+    filename: str
+    mime_type: str
+    summary: str | None = None
+    word_count: int | None = None
+    character_count: int | None = None
+    sentence_count: int | None = None
+    key_entities: list | None = None
+    claims: list | None = None
+    created_at: Any
+
+
+class DeliverableSummary(BaseModel):
+    id: uuid.UUID
+    title: str
+    status: str
+    content: str
+    evidence_links: list | None = None
+    conflicts: list | None = None
+
+
+class RunDetailResponse(BaseModel):
+    run: RunResponse
+    documents: list[DocumentSummary]
+    deliverable: DeliverableSummary | None = None
+    findings_count: int
+    open_findings_count: int
+    conflicts_count: int
 
 
 router = APIRouter(
@@ -83,6 +117,63 @@ def get_existing_run(
         )
 
     return run
+
+
+@router.get(
+    "/{run_id}/detail",
+    response_model=RunDetailResponse,
+)
+def get_run_detail(
+    run_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> RunDetailResponse:
+    """
+    Composite payload for the review interface: run state, document
+    summaries, deliverable, and finding/conflict counts in one call.
+    """
+    run = get_run(db, run_id)
+
+    if run is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Run not found",
+        )
+
+    documents = (
+        db.query(Document)
+        .filter(Document.run_id == run_id)
+        .order_by(Document.created_at.asc())
+        .all()
+    )
+
+    findings = (
+        db.query(Finding)
+        .filter(Finding.run_id == run_id)
+        .all()
+    )
+
+    conflicts_count = (
+        db.query(Conflict)
+        .filter(Conflict.run_id == run_id)
+        .count()
+    )
+
+    deliverable = get_deliverable(db, run_id)
+
+    return RunDetailResponse(
+        run=RunResponse.model_validate(run),
+        documents=[DocumentSummary.model_validate(doc) for doc in documents],
+        deliverable=(
+            DeliverableSummary.model_validate(deliverable)
+            if deliverable
+            else None
+        ),
+        findings_count=len(findings),
+        open_findings_count=sum(
+            1 for f in findings if f.status.value == "open"
+        ),
+        conflicts_count=conflicts_count,
+    )
 
 @router.post(
     "/{run_id}/process",

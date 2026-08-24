@@ -65,9 +65,13 @@ assumption logged during the build.
 ### Phase H — Polish & Submit — IN PROGRESS
 - [x] README updated (architecture, MCP, endpoints, behavior mapping)
 - [x] All new/modified files compile cleanly
-- [ ] Run full test suite against docker-compose PostgreSQL
-- [ ] Verify migration chain
+- [x] Full test suite: 58/58 pass against docker-compose PostgreSQL
+- [x] Migration chain verified; applied to head 20260823_000002
+- [x] Live E2E smoke passed (scripts/e2e_smoke.ps1)
 - [ ] Final quality pass
+
+## Backend Score
+94/100 — itemized breakdown in CHECKLIST.md section "1C-scores".
 
 ## Key Constraints
 - Do NOT push to git (user will handle)

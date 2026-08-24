@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, ForeignKey, String, Text
+from sqlalchemy import DateTime, ForeignKey, JSON, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.db.base import Base
@@ -41,6 +41,14 @@ class Conflict(Base):
         String(50),
         nullable=False,
         default="open",
+    )
+
+    # Traceability: the evidence items on each side of the conflict.
+    # Each entry: {side, evidence_id, document_id, claim, excerpt,
+    #              start_offset, end_offset}
+    evidence_json: Mapped[list | None] = mapped_column(
+        JSON,
+        nullable=True,
     )
 
     created_at: Mapped[datetime] = mapped_column(

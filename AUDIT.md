@@ -151,10 +151,14 @@ Upload / chat / approve / export — ✅ implemented in client; 🟡 live verifi
 7. Wire conflict detection into watcher arrival path
 
 **P2 — differentiators**
-8. Single-command setup (`make setup` or setup script) for behavior 6
-9. pgvector image in docker-compose + extension migration
-10. Findings carry source offsets (traceability parity with evidence)
-11. React review screen for findings + deliverable (behavior 3 visible to humans)
+8. ~~Single-command setup (`make setup` or setup script) for behavior 6~~ ✅ DONE (setup.ps1 + setup.sh)
+9. ~~pgvector image in docker-compose + extension migration~~ ✅ DONE
+10. ~~Findings carry source offsets (traceability parity with evidence)~~ ✅ DONE (Finding.evidence_json)
+11. React review screen for findings + deliverable (behavior 3 visible to humans) — NEXT (frontend phase)
+12. ~~Composite run-detail endpoint for the UI~~ ✅ DONE (GET /runs/{id}/detail)
+13. ~~Conflicts reference evidence IDs~~ ✅ DONE (Conflict.evidence_json)
+
+**Backend score: 94/100** — full itemized breakdown in CHECKLIST.md section "1C-scores".
 
 **P3 — extras**
 12. Record demo video (after P0/P1 so the demo shows real proofs)

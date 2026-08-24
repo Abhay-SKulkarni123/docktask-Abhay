@@ -159,6 +159,22 @@ def detect_conflicts(
 
     return conflicts
 
+def _evidence_reference(
+    evidence: Evidence,
+    side: str,
+) -> dict:
+    """Structured traceability reference for one side of a conflict."""
+    return {
+        "side": side,
+        "evidence_id": str(evidence.id),
+        "document_id": str(evidence.document_id),
+        "claim": evidence.claim,
+        "excerpt": evidence.excerpt,
+        "start_offset": evidence.start_offset,
+        "end_offset": evidence.end_offset,
+    }
+
+
 def _detect_claim_conflicts(
     db: Session,
     run_id: UUID,
@@ -210,10 +226,16 @@ def _detect_claim_conflicts(
                         f"'{right_evidence.claim if right_evidence else right_subject + ' is ' + right_value}'."
                     )
 
-                    if left_evidence and right_evidence:
-                        description += (
-                            f" Evidence IDs: {left_evidence.id}, "
-                            f"{right_evidence.id}."
+                    evidence_json: list[dict] = []
+
+                    if left_evidence:
+                        evidence_json.append(
+                            _evidence_reference(left_evidence, "left")
+                        )
+
+                    if right_evidence:
+                        evidence_json.append(
+                            _evidence_reference(right_evidence, "right")
                         )
 
                     key = (title, description)
@@ -227,6 +249,7 @@ def _detect_claim_conflicts(
                         description=description,
                         severity="medium",
                         status="pending",
+                        evidence_json=evidence_json or None,
                     )
 
                     db.add(conflict)
