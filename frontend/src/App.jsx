@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import "./App.css";
 import Overview from "./views/Overview.jsx";
 import Documents from "./views/Documents.jsx";
@@ -6,9 +6,9 @@ import Runs from "./views/Runs.jsx";
 import RunDetail from "./views/RunDetail.jsx";
 
 const NAV_ITEMS = [
-  { key: "overview", icon: "âŒ‚", label: "Overview" },
-  { key: "documents", icon: "â–¤", label: "Documents" },
-  { key: "runs", icon: "â—·", label: "Runs" },
+  { key: "overview", icon: "⌂", label: "Overview" },
+  { key: "documents", icon: "▤", label: "Documents" },
+  { key: "runs", icon: "◷", label: "Runs" },
 ];
 
 function StatusDot({ status }) {
@@ -49,7 +49,7 @@ function Sidebar({ activeView, onNavigate }) {
           type="button"
           onClick={() => onNavigate("settings")}
         >
-          <span className="nav-icon">âš™</span>
+                    <span className="nav-icon">⚙</span>
           <span>Settings</span>
         </button>
       </nav>
@@ -69,7 +69,7 @@ function Sidebar({ activeView, onNavigate }) {
             <strong>Workspace</strong>
             <span>SuperDocs</span>
           </div>
-          <span className="profile-menu">â€¢â€¢â€¢</span>
+          <span className="profile-menu">&#8230;</span>
         </div>
       </div>
     </aside>

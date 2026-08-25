@@ -265,7 +265,7 @@ Example:
 APP_ENV=development
 DATABASE_URL=postgresql://superdocs:superdocs_dev@localhost:5433/superdocs
 OPENAI_API_KEY=
-SUPERVISOR_API_KEY=
+SUPERDOCS_API_KEY=
 ```
 
 `.env` is ignored by Git and should never be committed.

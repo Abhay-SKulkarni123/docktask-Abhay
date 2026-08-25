@@ -2,7 +2,7 @@ import uuid
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
 from backend.app.db.session import get_db, SessionLocal
@@ -55,6 +55,8 @@ class DocumentSummary(BaseModel):
     claims: list | None = None
     created_at: Any
 
+    model_config = ConfigDict(from_attributes=True)
+
 
 class DeliverableSummary(BaseModel):
     id: uuid.UUID
@@ -63,6 +65,8 @@ class DeliverableSummary(BaseModel):
     content: str
     evidence_links: list | None = None
     conflicts: list | None = None
+
+    model_config = ConfigDict(from_attributes=True)
 
 
 class RunDetailResponse(BaseModel):

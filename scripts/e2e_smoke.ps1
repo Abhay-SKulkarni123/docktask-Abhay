@@ -20,13 +20,14 @@ Write-Host "run_id=$runId status=$($run.status) stage=$($run.current_stage)"
 # 2. Upload document
 Step "2. Upload document"
 $docPath = Join-Path $env:TEMP "e2e_contract.txt"
-@"
+$docContent = @"
 Vendor Agreement Summary
 The contract value is 50000 USD.
 The delivery date is 2026-12-31.
 Payment terms are net 30 days.
 The contract must contain a termination clause.
-"@ | Set-Content -Path $docPath -Encoding UTF8
+"@
+[System.IO.File]::WriteAllText($docPath, $docContent, [System.Text.UTF8Encoding]::new($false))
 
 $doc = (curl.exe -s -X POST "$base/runs/$runId/documents" -F "file=@$docPath;type=text/plain") | ConvertFrom-Json
 Write-Host "document_id=$($doc.id) filename=$($doc.filename)"

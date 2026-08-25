@@ -157,3 +157,23 @@ def test_conflict_detection_is_idempotent() -> None:
 
     assert listed.status_code == 200
     assert len(listed.json()) == 1
+
+
+def test_run_detail_composite_does_not_500() -> None:
+    """Regression: GET /runs/{id}/detail must serialize ORM documents via
+    Pydantic from_attributes (previously raised ValidationError -> 500)."""
+    create_response = client.post("/runs")
+    assert create_response.status_code == 201
+    run_id = create_response.json()["id"]
+
+    response = client.get(f"/runs/{run_id}/detail")
+
+    assert response.status_code == 200
+
+    detail = response.json()
+    assert detail["run"]["id"] == run_id
+    assert detail["documents"] == []
+    assert detail["deliverable"] is None
+    assert detail["findings_count"] == 0
+    assert "open_findings_count" in detail
+    assert "conflicts_count" in detail

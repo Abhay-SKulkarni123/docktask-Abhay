@@ -1,16 +1,18 @@
 :root {
-  --ink: #172019;
-  --muted: #6d766f;
-  --subtle: #9aa19c;
-  --border: #e7ebe7;
+    --ink: #0f172a;
+  --muted: #64748b;
+  --subtle: #94a3b8;
+  --border: #e2e8f0;
   --surface: #ffffff;
-  --surface-soft: #f6f8f5;
-  --background: #f8faf8;
-  --accent: #1f6b4f;
-  --accent-dark: #17533d;
-  --accent-soft: #e9f3ed;
-  --danger: #b84a4a;
-  --shadow: 0 16px 45px rgba(29, 48, 38, 0.07);
+  --surface-soft: #f8fafc;
+  --background: #f8fafc;
+  --accent: #2563eb;
+  --accent-dark: #1d4ed8;
+  --accent-soft: #eff4ff;
+  --danger: #dc2626;
+  --success: #10b981;
+  --warning: #f59e0b;
+  --shadow: 0 16px 45px rgba(37, 99, 235, 0.08);
 }
 
 * {
@@ -275,7 +277,7 @@ button {
 .primary-button:hover,
 .hero-button:hover {
   background: var(--accent-dark);
-  box-shadow: 0 8px 18px rgba(31, 107, 79, 0.18);
+    box-shadow: 0 8px 18px rgba(37, 99, 235, 0.18);
   transform: translateY(-1px);
 }
 
@@ -351,11 +353,11 @@ button {
   position: relative;
   display: flex;
   overflow: hidden;
-  border: 1px solid #dfe7e1;
+    border: 1px solid var(--border);
   border-radius: 18px;
   background:
-    radial-gradient(circle at 82% 50%, rgba(210, 232, 219, 0.68), transparent 31%),
-    linear-gradient(135deg, #f5faf6 0%, #edf5ef 100%);
+    radial-gradient(circle at 82% 50%, rgba(191, 219, 254, 0.72), transparent 31%),
+    linear-gradient(135deg, #eff4ff 0%, #dbeafe 100%);
   box-shadow: var(--shadow);
 }
 
