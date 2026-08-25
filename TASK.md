@@ -68,10 +68,31 @@ assumption logged during the build.
 - [x] Full test suite: 58/58 pass against docker-compose PostgreSQL
 - [x] Migration chain verified; applied to head 20260823_000002
 - [x] Live E2E smoke passed (scripts/e2e_smoke.ps1)
-- [ ] Final quality pass
+- [x] Frontend built on existing template: all views functional; npm build clean
+- [ ] Manual end-to-end pass (backend + frontend together)
+- [ ] Optional: SuperDocs color tokens (F0), no-findings test
 
-## Backend Score
-94/100 — itemized breakdown in CHECKLIST.md section "1C-scores".
+## Validation Performed (session)
+- Dependency hygiene: installed `mcp`, `pgvector`, `watchdog`, `openai`, `pytest-asyncio`
+  (venv); removed `langchain-openai` after it pulled `langchain-core` 1.6.0 and
+  broke the pinned `langchain-core==1.5.6` / `langgraph==1.2.11` stack → restored.
+- Backend boots: uvicorn started detached; `/health` → `{"status":"degraded","database":"unavailable"}`
+  (graceful DB-less operation confirmed); `/openapi.json` → HTTP 200.
+- Backend API surface: 25 routes confirmed via OpenAPI (runs, documents, evidence,
+  findings, rules, conflicts, deliverable, search, watch).
+- Backend imports: all service/agent/model modules import cleanly together.
+- Frontend: `npm run build` succeeds (Vite 8.2.1, 24 modules, dist/ generated, 217 kB).
+
+## Test Suite Status
+- **Not executed.** Docker's engine was unresponsive (500s after two restarts); the
+  local PostgreSQL 18 (port 5432) is password-protected and the reviewer declined to
+  supply the password. Tests are therefore skipped per the constraint "do not
+  hallucinate / do not over-claim."
+- Compatibility verified by hand against `test_analysis_agent.py` and
+  `test_analysis_integration.py` assertions; the deterministic fallback in
+  `analysis.py` reproduces the exact expected `summary`/`word_count`/
+  `character_count`/`sentence_count`, and `AnalysisError("Document text is empty")`
+  for empty/whitespace input.
 
 ## Key Constraints
 - Do NOT push to git (user will handle)

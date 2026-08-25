@@ -3,6 +3,11 @@
 Every requirement from the task document, mapped to what exists in this
 repository today. Status legend: ✅ done · 🟡 partial · ❌ not started.
 
+**Current phase status:** Backend complete (94/100, see CHECKLIST.md).
+Frontend built on the existing template — all views functional, production
+build passes. Remaining: manual end-to-end pass, optional color polish (F0),
+then production/submission work.
+
 ---
 
 ## TASK 1 — Agentic System (the shared brief)

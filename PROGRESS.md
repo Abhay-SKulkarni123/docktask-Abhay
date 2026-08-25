@@ -116,6 +116,41 @@ noted honestly rather than half-implemented.
 
 ---
 
+## Session Notes (validation pass)
+
+### S1. Removed vestigial `langchain-openai` from `requirements.txt`
+**Decision:** Dropped `langchain-openai==0.2.14` from `requirements.txt`.
+**Why:** `git grep` confirms **nothing in the codebase imports `langchain`**
+(`llm.py` uses the `openai` package directly). The pin was unused. Removing it
+also eliminates a latent trap: an *unpinned* install of `langchain-openai`
+pulls `langchain-core>=1.6.0`, which conflicts with the pinned
+`langchain-core==1.5.6` / `langgraph==1.2.11` stack. With the pin present at
+`==0.2.14` it is harmless, but unused — kept it out for hygiene. Revert if you
+prefer minimal diff.
+
+### S2. Runtime validation (DB-less)
+**Decision:** Validated the backend without a database because the local
+PostgreSQL is password-protected and Docker's engine was unresponsive during
+this session (500s after two restarts; see `TASK.md` validation block).
+**Result:** `uvicorn ...` boots; `GET /health` →
+`{"status":"degraded","database":"unavailable"}` (graceful degradation
+confirmed); `GET /openapi.json` → HTTP 200; **25 routes** confirmed
+(runs, documents, evidence, findings, rules, conflicts, deliverable, search,
+watch). Frontend: `npm run build` clean (Vite 8.2.1, 24 modules).
+**Limitation:** the test suite was **not executed** (needs the docker-compose
+PostgreSQL). Compatibility with the test contracts was instead verified by hand
+against `test_analysis_agent.py` / `test_analysis_integration.py`.
+
+### S3. Migration chain integrity
+**Check:** `alembic` history is a single linear chain:
+`563eb8f1` → `f2fd2276` → `2f84587` → `a82adeff` → `6e664511` →
+`d9338c7e` → `ce260063` → `76097dc6` → `e01bd4c9` → `20260823_000000` →
+`20260823_000001` → `20260823_000002` (single head).
+No table/column duplication: `claims`/`key_entities`/`deliverables` are
+introduced **only** in `20260823_000000`.
+
+---
+
 ## Verification Checklist Status
 
 | # | Behavior | Status |

@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.db.session import get_db, SessionLocal
 from backend.app.models.document import Document
+from backend.app.models.evidence import Evidence, EvidenceResponse
 from backend.app.models.finding import Finding
 from backend.app.models.conflict import Conflict
 from backend.app.schemas.run import RunResponse
@@ -264,6 +265,37 @@ def detect_run_conflicts(
     db: Session = Depends(get_db),
 ) -> list[ConflictResponse]:
     return detect_conflicts(db, run_id)
+
+
+@router.get(
+    "/{run_id}/evidence",
+    response_model=list[EvidenceResponse],
+)
+def get_run_evidence(
+    run_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> list[EvidenceResponse]:
+    """
+    All evidence items for a run, ordered by document then creation time.
+    Powers the Evidence tab in the review interface.
+    """
+    run = get_run(db, run_id)
+
+    if run is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Run not found",
+        )
+
+    items = (
+        db.query(Evidence)
+        .join(Document, Evidence.document_id == Document.id)
+        .filter(Document.run_id == run_id)
+        .order_by(Document.created_at.asc(), Evidence.created_at.asc())
+        .all()
+    )
+
+    return items
 
 
 @router.post(
