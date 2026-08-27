@@ -189,8 +189,11 @@ SuperDocs/
 
 ## Deployment
 
-Full, step-by-step deploy instructions (Render, Vercel, Docker, secrets)
-live in **[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)**.
+- **[`docs/DEPLOYMENT_GUIDE.md`](docs/DEPLOYMENT_GUIDE.md)** — the complete,
+  beginner-friendly walkthrough (Render + Vercel, every click and paste-in
+  value, with troubleshooting).
+- **[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)** — the condensed ordered runbook
+  (all three parts: database, backend, frontend, portfolio, + go-live checklist).
 
 ## License / status
 

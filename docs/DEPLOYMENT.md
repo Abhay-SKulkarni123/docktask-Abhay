@@ -117,7 +117,11 @@ docker run -d --name superdocs \
 3. **Build command:** `pip install -r requirements.txt`
 4. **Start command:** `uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT`
 5. Add the env vars from §2a.
-6. Deploy. Render gives you an HTTPS URL.
+6. **Migrations:** a `Procfile` at the repo root runs `alembic upgrade head`
+   before starting uvicorn, so you never deploy without the schema. Render runs
+   the Procfile `web` command automatically. (No Procfile? set Start Command to
+   `alembic upgrade head && uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT`.)
+7. Deploy. Render gives you an HTTPS URL.
 
 > Render's free/cheap plans run a **single process** — that matches the single
 > in-memory file-watcher design (documented in the write-up).
