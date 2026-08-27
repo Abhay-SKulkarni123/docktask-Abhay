@@ -1,196 +1,238 @@
-# Deploying SuperDocs
+# SuperDocs — Step-by-Step Deployment
 
-This guide walks you from a local dev environment to a production deployment of
-all three deployable parts:
+This is an ordered, copy-paste deployment runbook for all three parts of the
+repo (all on the single `main` branch):
 
-1. **Backend** — FastAPI + PostgreSQL (pgvector). The only part that needs a
-   real database.
-2. **Frontend** — the React app, compiled to static files.
-3. **Portfolio** — the Next.js case-study site (optional; independent).
+| Part | Folder | What it is | Where it runs |
+|---|---|---|---|
+| Backend | `backend/` + `backend.Dockerfile` | FastAPI + pgvector service, MCP servers | Render / Railway / Fly / any VPS (needs a DB) |
+| Frontend | `frontend/` | Product React (Vite) app | Vercel / Netlify (static) |
+| Portfolio | `superdocs-portfolio/` | Next.js case-study site | Vercel (uses `rootDirectory`) |
 
-Two mentally helpful facts before you start:
-
-- **The backend is self-hostable anywhere** that can run Python and reach a
-  PostgreSQL/pgvector database. It does not need Docker in production (Docker
-  is just for the local DB).
-- **The frontend is a static build** and can sit on any static host (Vercel,
-  Netlify, an S3 bucket). It talks to the backend over HTTP.
+> Start with **Part 0 (local)** to prove the app runs, then deploy the pieces.
+> Order matters: database → backend → frontend → portfolio → CORS → go-live.
 
 ---
 
-## 1. Decide the topology
+## Part 0 — Local run (do this first)
 
-Recommended (cheap, robust):
+Prove the app works on your machine before paying for anything.
 
+```bash
+# 1. Backend dependencies
+python -m venv .venv
+source .venv/Scripts/activate        # Windows Git Bash; macOS: source .venv/bin/activate
+pip install -r requirements.txt
+
+# 2. Database (PostgreSQL + pgvector) — Docker Desktop must be running
+docker compose up -d
+docker exec superdocs-postgres pg_isready -U superdocs -d superdocs   # wait for "accepting connections"
+
+# 3. Migrations + env
+alembic upgrade head
+cp .env.example .env                 # fill in keys you have (optional; app runs without them)
+
+# 4. Backend (terminal 1)
+uvicorn backend.app.main:app --reload      # -> http://127.0.0.1:8000/docs
+
+# 5. Frontend (terminal 2)
+cd frontend && npm install && npm run dev  # -> http://localhost:5173
 ```
-        ┌─────────────┐   HTTPS    ┌──────────────┐   same-origin/HTTPS   ┌────────────────┐
-User ──►│  Frontend   │ ──────────►│    Backend   │ ────────────────────► │ PostgreSQL+      │
-        │ (Vercel)    │  /api      │ (Render/Railway/Fly/VPS)  (pgvector)│ pgvector (managed)│
-        └─────────────┘            └──────────────┘                      └────────────────┘
+
+Health check:
+
+```bash
+curl http://127.0.0.1:8000/health
+# {"status":"ok","database":"connected"}
 ```
 
-- **Backend:** Render / Railway / Fly.io / a VPS running `uvicorn`.
-- **Database:** a managed PostgreSQL with the `pgvector` extension (Render's
-  managed Postgres, Supabase, Neon with the pgvector extension enabled).
-- **Frontend:** Vercel / Netlify (static).
+If the DB is down, `/health` returns `"database":"unavailable"` — the API still
+starts, but anything touching storage fails.
 
 ---
 
-## 2. Database
+## Part 1 — Database
 
-You need PostgreSQL **with pgvector**. Options:
+You need PostgreSQL **with the `pgvector` extension**. Options:
 
-- **Render managed Postgres** — select the "Pgvector" option in the plan.
-- **Supabase / Neon** — enable the `vector` extension:
+- **Render managed Postgres** — choose the plan that includes **Pgvector**.
+- **Supabase / Neon** — enable the extension manually:
   ```sql
   CREATE EXTENSION IF NOT EXISTS vector;
   ```
 
-Connection string format:
+Copy your connection string (format `postgresql://USER:PASSWORD@HOST:PORT/DB`).
 
-```
-postgresql://USER:PASSWORD@HOST:PORT/DBNAME
-```
-
-Run migrations once against it:
-
-```bash
-DATABASE_URL="postgresql://USER:PASSWORD@HOST:PORT/DBNAME" alembic upgrade head
-```
-
-> The `pgvector` extension must exist *before* the migration that creates the
-> `vector` columns runs.
+> The `vector` extension must exist **before** the migration that creates the
+> `vector` columns runs — so enable it first, then run migrations.
 
 ---
 
-## 3. Backend
+## Part 2 — Backend
 
-### 3a. Environment variables
+### 2a. Environment variables
 
-Set all of these in the hosting provider's env UI:
+Set these in your hosting provider's environment UI (never commit them):
 
 | Variable | Required | Notes |
 |---|---|---|
-| `APP_ENV` | yes | `production` (disables `/debug/keys`) |
-| `DATABASE_URL` | yes | Managed pgvector Postgres URL |
-| `CORS_ORIGINS` | yes | Comma-separated frontend origin(s), e.g. `https://your-app.vercel.app` |
-| `OPENAI_API_KEY` / `LLM_API_KEY` + `LLM_BASE_URL` | no | LLM backend (see README precedence) |
-| `SUPERDOCS_API_KEY` | no | Only needed for the built-on-SuperDocs export features |
+| `APP_ENV` | yes | `production` (disables the `/debug/keys` endpoint) |
+| `DATABASE_URL` | yes | Your managed pgvector Postgres URL from Part 1 |
+| `CORS_ORIGINS` | yes | Comma-separated frontend origin(s); see Part 6 |
+| `OPENAI_API_KEY` | no | LLM backend (or use `LLM_API_KEY` + `LLM_BASE_URL`) |
+| `LLM_API_KEY` + `LLM_BASE_URL` | no | Any OpenAI-compatible endpoint |
+| `SUPERDOCS_API_KEY` | no | Only for the built-on-SuperDocs export features |
 | `SUPERDOCS_API_BASE` | no | Defaults to `https://api.superdocs.app` |
+| `UPLOADS_DIR` | no | Where uploaded docs are stored; defaults to `<repo>/uploads`. Point it at a persistent volume in production |
 
-### 3b. Render (recommended, easiest)
+### 2b. Deploy via Docker (works on any VPS / Docker host)
 
-1. Create a **Web Service** pointed at your repo.
-2. **Root directory:** `.`  ·  **Build command:**
-   ```bash
-   pip install -r requirements.txt
-   ```
-   **Start command:**
-   ```bash
-   uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT
-   ```
-3. Add the environment variables from §3a.
-4. Deploy. Render provides an HTTPS URL automatically.
-
-### 3c. VPS / Docker (alternative)
-
-To containerize the backend, add this `backend.Dockerfile`:
-
-```dockerfile
-FROM python:3.11-slim
-WORKDIR /app
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-COPY . .
-EXPOSE 8000
-CMD ["uvicorn", "backend.app.main:app", "--host", "0.0.0.0", "--port", "8000"]
-```
-
-Build & run:
+The repo includes `backend.Dockerfile` and `.dockerignore`.
 
 ```bash
-docker build -f backend.Dockerfile -t superdocs .
-docker run -p 8000:8000 --env-file prod.env superdocs
+# Push the image to a registry (Docker Hub / GHCR), or run on the VPS directly.
+docker build -f backend.Dockerfile -t yourname/superdocs-backend:latest .
 ```
 
-### 3d. Verify
+Run it:
+
+```bash
+docker run -d --name superdocs \
+  -p 8000:8000 \
+  -e APP_ENV=production \
+  -e DATABASE_URL="postgresql://USER:PASSWORD@HOST:PORT/DB" \
+  -e CORS_ORIGINS="https://your-app.vercel.app" \
+  -v superdocs_uploads:/app/uploads \
+  yourname/superdocs-backend:latest
+```
+
+- The container runs `alembic upgrade head` on startup, then starts uvicorn.
+- `-v superdocs_uploads:/app/uploads` persists uploaded documents across restarts.
+- Append `-e OPENAI_API_KEY=...` etc. as needed.
+
+### 2c. Deploy via Render (easiest, no Docker needed)
+
+1. **New → Web Service**, connect your repo.
+2. **Root directory:** `.`
+3. **Build command:** `pip install -r requirements.txt`
+4. **Start command:** `uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT`
+5. Add the env vars from §2a.
+6. Deploy. Render gives you an HTTPS URL.
+
+> Render's free/cheap plans run a **single process** — that matches the single
+> in-memory file-watcher design (documented in the write-up).
+
+### 2d. Verify the backend
 
 ```bash
 curl https://YOUR-BACKEND/health
 # {"status":"ok","database":"connected"}
-
-curl https://YOUR-BACKEND/openapi.json   # API docs
+curl https://YOUR-BACKEND/openapi.json
 ```
 
 ---
 
-## 4. Frontend (product app)
+## Part 3 — Frontend (product app)
 
 1. Build with the backend URL baked in:
    ```bash
    cd frontend
    VITE_API_URL=https://YOUR-BACKEND npm run build
+   # Windows PowerShell:
+   #   $env:VITE_API_URL="https://YOUR-BACKEND"; npm run build
    ```
-   (On Windows PowerShell: `$env:VITE_API_URL="https://YOUR-BACKEND"; npm run build`)
-2. The backend serves the `/api` path itself, but the frontend only calls the
-   root URL plus your API path. To keep it simple, set `VITE_API_URL` to the
-   full backend URL, and the app will call `${VITE_API_URL}/runs`, etc.
-
-   **OR** — if you want a single origin — serve the built `frontend/dist/`
-   folder from the same host as the backend (next to `/api`). Then leave
-   `VITE_API_URL` unset (falls back to `/api`) and set `CORS_ORIGINS` to that
-   same origin.
-
-3. Deploy the `dist/` folder to Vercel / Netlify / any static host.
+2. Vercel: **Add New Project → import repo → Root Directory = `frontend`**.
+   Add NODE_VERSION **20** (there is a `.nvmrc`). Build command runs
+   automatically. Set `VITE_API_URL` as an env var in Vercel.
+3. Netlify / any static host: upload the `frontend/dist/` folder and enable
+   SPA fallback to `index.html` for client routes.
 
 ---
 
-## 5. Portfolio (Next.js, optional)
+## Part 4 — Portfolio (Next.js case-study site)
 
-The case-study site is independent and does not call the backend:
+The portfolio is now a **subfolder** of this repo, so on Vercel you set the
+project root to it:
+
+1. **Vercel → Add New Project → import the same repo.**
+2. **Root Directory = `superdocs-portfolio`**  → Vercel auto-detects Next.js.
+3. Add NODE_VERSION **20** (or rely on the `.nvmrc`).
+4. Deploy. It is static-only — no backend, no env vars needed.
+
+Local check:
 
 ```bash
 cd superdocs-portfolio
-npm run build
+npm install && npm run build   # routes: / , /use-cases , /writeup
 ```
-
-Deploy the `superdocs-portfolio` directory to Vercel (it is already a clean
-Next.js build — see Vercel's Next.js docs).
 
 ---
 
-## 6. CORS — the most common deploy mistake
+## Part 5 — CORS (the most common deploy mistake)
 
-The backend rejects browser requests from an origin it does not trust. Make
-sure `CORS_ORIGINS` contains **exactly** the frontend origin (scheme + host +
-port), e.g.:
+The backend rejects browser calls from origins it does not trust. Set
+`CORS_ORIGINS` to **exactly** the frontend origin(s) (scheme + host + port):
 
-```
+```bash
 CORS_ORIGINS=https://your-app.vercel.app
+# multiple origins are comma-separated:
+# CORS_ORIGINS=https://your-app.vercel.app,https://www.your-app.vercel.app
 ```
 
-For multiple origins, comma-separate them. There is no `*` with credentials —
-set the real origin.
+Never use `*` together with credentials — set the real origin.
 
 ---
 
-## 7. Go-live checklist
+## Part 6 — Wire the frontend to the backend
+
+Two valid setups:
+
+- **Different hosts (recommended):** frontend on Vercel, backend on Render.
+  Set `VITE_API_URL=https://YOUR-BACKEND` in the frontend build, and set
+  `CORS_ORIGINS=https://your-app.vercel.app` on the backend.
+- **Same origin (single domain):** serve `frontend/dist/` next to the API on
+  the backend host; leave `VITE_API_URL` unset (falls back to `/api`) and set
+  `CORS_ORIGINS` to that one origin.
+
+---
+
+## Part 7 — Production MCP
+
+MCP servers run over stdio *wherever the backend code is importable*. Point
+that process at the production `DATABASE_URL`, then register it in your agent:
+
+```json
+{
+  "mcpServers": {
+    "superdocs": { "command": "python", "args": ["-m", "backend.app.mcp_server"] }
+  }
+}
+```
+
+---
+
+## Part 8 — Go-live checklist
 
 - [ ] `APP_ENV=production`
-- [ ] `DATABASE_URL` points at managed pgvector Postgres; `alembic upgrade head` ran
-- [ ] `CORS_ORIGINS` set to the deployed frontend origin(s)
-- [ ] `/debug/keys` returns `disabled in production`
+- [ ] `alembic upgrade head` ran against the managed DB (or the container did it)
+- [ ] `CORS_ORIGINS` set to the frontend origin(s)
+- [ ] `curl /health` → `{"status":"ok","database":"connected"}`
+- [ ] `curl /debug/keys` → `"disabled in production"`
 - [ ] Frontend rebuilt with `VITE_API_URL` and deployed
-- [ ] `/health` returns `"database":"connected"`
-- [ ] Secrets are only in the hosting env, never committed; `.env` is not in git
-- [ ] LLM key (or none) chosen deliberately per the README precedence
-- [ ] MCP servers work against the deployed repo (see README)
+- [ ] Portfolio deployed with `rootDirectory = superdocs-portfolio`
+- [ ] Uploaded docs persist (an `UPLOADS_DIR` volume is mounted)
+- [ ] LLM key chosen deliberately (or none, per the README precedence)
+- [ ] Secrets exist only in the hosting env; `.env` is not in git
 
 ---
 
-## 8. Production MCP usage
+## Common failure, one-line fixes
 
-MCP servers run over stdio, so they must live **where the backend code can be
-imported** and configured to point at the production DB. Point a deployment's
-`DATABASE_URL` at production, then register the same commands from the README
-(`python -m backend.app.mcp_server`, etc.) in your agent's MCP config.
+| Symptom | Fix |
+|---|---|
+| `"database":"unavailable"` | DB down, wrong `DATABASE_URL`, or `vector` extension missing → run `CREATE EXTENSION vector;` first |
+| `type "vector" does not exist` | You used a plain `postgres` image/Db → use pgvector-enabled one (see Part 1) |
+| Browser CORS error | `CORS_ORIGINS` missing the exact frontend origin (Part 5) |
+| Frontend 404s on refresh | Enable SPA fallback to `index.html` |
+| Portfolio 404 | Set Vercel `rootDirectory = superdocs-portfolio` |
+| Renders 1 worker warning | Intentional; single-process watcher (see write-up Limitations) |
