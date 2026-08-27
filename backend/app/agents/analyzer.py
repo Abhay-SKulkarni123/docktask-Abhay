@@ -12,6 +12,7 @@ class AnalysisResult:
     sentence_count: int
     key_entities: list[str] = field(default_factory=list)
     claims: list[dict[str, Any]] = field(default_factory=list)
+    degraded: bool = False
 
 
 class AnalyzerAgent:
@@ -34,6 +35,7 @@ class AnalyzerAgent:
             sentence_count=result["sentence_count"],
             key_entities=result.get("key_entities", []),
             claims=result.get("claims", []),
+            degraded=result.get("degraded", True),
         )
 
 

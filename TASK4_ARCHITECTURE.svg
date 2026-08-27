@@ -1,0 +1,178 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 720" font-family="system-ui, -apple-system, sans-serif" font-size="12">
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6" fill="#64748b"/>
+    </marker>
+    <marker id="arrow-blue" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6" fill="#2563eb"/>
+    </marker>
+  </defs>
+
+  <!-- Background -->
+  <rect width="900" height="720" fill="#f8fafc" rx="8"/>
+
+  <!-- Title -->
+  <text x="450" y="32" text-anchor="middle" font-size="16" font-weight="700" fill="#0f172a">SuperDocs — Agentic Document Intelligence Platform</text>
+  <text x="450" y="50" text-anchor="middle" font-size="11" fill="#64748b">Architecture based on actual implementation</text>
+
+  <!-- ===== CLIENT LAYER ===== -->
+  <rect x="30" y="70" width="840" height="90" rx="6" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1"/>
+  <text x="45" y="88" font-size="10" font-weight="600" fill="#1e40af" text-transform="uppercase" letter-spacing="1">CLIENT LAYER</text>
+
+  <!-- React UI -->
+  <rect x="50" y="100" width="160" height="44" rx="4" fill="#fff" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="130" y="118" text-anchor="middle" font-size="11" font-weight="600" fill="#0f172a">React / Vite</text>
+  <text x="130" y="134" text-anchor="middle" font-size="9" fill="#64748b">Review UI · :5173</text>
+
+  <!-- FastAPI -->
+  <rect x="240" y="100" width="200" height="44" rx="4" fill="#fff" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="340" y="118" text-anchor="middle" font-size="11" font-weight="600" fill="#0f172a">FastAPI REST API</text>
+  <text x="340" y="134" text-anchor="middle" font-size="9" fill="#64748b">25 routes · /runs /documents /rules /findings</text>
+
+  <!-- MCP Server -->
+  <rect x="470" y="100" width="200" height="44" rx="4" fill="#fff" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="570" y="118" text-anchor="middle" font-size="11" font-weight="600" fill="#0f172a">MCP Server</text>
+  <text x="570" y="134" text-anchor="middle" font-size="9" fill="#64748b">14 tools · stdio · Claude Code / Cursor</text>
+
+  <!-- SuperDocs Client -->
+  <rect x="700" y="100" width="150" height="44" rx="4" fill="#fff" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="775" y="118" text-anchor="middle" font-size="11" font-weight="600" fill="#0f172a">SuperDocs Client</text>
+  <text x="775" y="134" text-anchor="middle" font-size="9" fill="#64748b">upload/chat/approve/export</text>
+
+  <!-- Arrows from clients to orchestration -->
+  <line x1="340" y1="144" x2="340" y2="175" stroke="#64748b" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <line x1="570" y1="144" x2="570" y2="175" stroke="#64748b" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+  <!-- ===== ORCHESTRATION LAYER ===== -->
+  <rect x="30" y="180" width="840" height="140" rx="6" fill="#f0fdf4" stroke="#bbf7d0" stroke-width="1"/>
+  <text x="45" y="198" font-size="10" font-weight="600" fill="#166534" letter-spacing="1">ORCHESTRATION</text>
+
+  <!-- Pipeline stages -->
+  <rect x="50" y="210" width="520" height="50" rx="4" fill="#fff" stroke="#86efac" stroke-width="1"/>
+  <text x="60" y="228" font-size="10" font-weight="600" fill="#166534">process_run()</text>
+  <text x="60" y="244" font-size="10" fill="#374151">INGEST → EXTRACT → ANALYZE → vector index → deliverable → REVIEW</text>
+  <text x="60" y="256" font-size="9" fill="#6b7280">Per-document checkpoints · Atomic claim (concurrency guard)</text>
+
+  <!-- Human gate -->
+  <rect x="590" y="210" width="130" height="50" rx="4" fill="#fef3c7" stroke="#fcd34d" stroke-width="1"/>
+  <text x="655" y="230" text-anchor="middle" font-size="10" font-weight="600" fill="#92400e">Human Gate</text>
+  <text x="655" y="244" text-anchor="middle" font-size="9" fill="#78350f">approve / reject</text>
+  <text x="655" y="256" text-anchor="middle" font-size="9" fill="#78350f">resolve finding</text>
+
+  <!-- Arrow from pipeline to gate -->
+  <line x1="570" y1="235" x2="590" y2="235" stroke="#64748b" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+  <!-- File Watcher -->
+  <rect x="50" y="275" width="360" height="35" rx="4" fill="#fff" stroke="#86efac" stroke-width="1"/>
+  <text x="60" y="290" font-size="10" font-weight="600" fill="#166534">file_watcher.py</text>
+  <text x="200" y="290" font-size="9" fill="#374151">watchdog + polling fallback → incremental deliverable update</text>
+  <text x="60" y="302" font-size="9" fill="#6b7280">Checksum dedup · Conflict detection on arrival</text>
+
+  <!-- Conflict detection -->
+  <rect x="430" y="275" width="290" height="35" rx="4" fill="#fff" stroke="#86efac" stroke-width="1"/>
+  <text x="440" y="290" font-size="10" font-weight="600" fill="#166534">conflict_service.py</text>
+  <text x="440" y="302" font-size="9" fill="#6b7280">Value-equality heuristics · Evidence-linked both sides</text>
+
+  <!-- Arrow from file watcher to conflict -->
+  <line x1="410" y1="292" x2="430" y2="292" stroke="#64748b" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+  <!-- ===== SERVICES LAYER ===== -->
+  <rect x="30" y="340" width="840" height="140" rx="6" fill="#fefce8" stroke="#fde68a" stroke-width="1"/>
+  <text x="45" y="358" font-size="10" font-weight="600" fill="#854d0e" letter-spacing="1">SERVICES</text>
+
+  <!-- Service boxes - row 1 -->
+  <rect x="50" y="370" width="120" height="40" rx="3" fill="#fff" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="110" y="387" text-anchor="middle" font-size="10" font-weight="500" fill="#0f172a">extraction.py</text>
+  <text x="110" y="400" text-anchor="middle" font-size="8" fill="#6b7280">txt/pdf/docx/html/csv/json</text>
+
+  <rect x="185" y="370" width="100" height="40" rx="3" fill="#fff" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="235" y="387" text-anchor="middle" font-size="10" font-weight="500" fill="#0f172a">analysis.py</text>
+  <text x="235" y="400" text-anchor="middle" font-size="8" fill="#6b7280">LLM or deterministic</text>
+
+  <rect x="300" y="370" width="130" height="40" rx="3" fill="#fff" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="365" y="387" text-anchor="middle" font-size="10" font-weight="500" fill="#0f172a">evidence_extraction.py</text>
+  <text x="365" y="400" text-anchor="middle" font-size="8" fill="#6b7280">Char offsets · NULL = not found</text>
+
+  <rect x="445" y="370" width="120" height="40" rx="3" fill="#fff" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="505" y="387" text-anchor="middle" font-size="10" font-weight="500" fill="#0f172a">deliverable_service.py</text>
+  <text x="505" y="400" text-anchor="middle" font-size="8" fill="#6b7280">Grounded report + evidence</text>
+
+  <rect x="580" y="370" width="110" height="40" rx="3" fill="#fff" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="635" y="387" text-anchor="middle" font-size="10" font-weight="500" fill="#0f172a">vector_store.py</text>
+  <text x="635" y="400" text-anchor="middle" font-size="8" fill="#6b7280">pgvector + keyword fallback</text>
+
+  <rect x="705" y="370" width="100" height="40" rx="3" fill="#fff" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="755" y="387" text-anchor="middle" font-size="10" font-weight="500" fill="#0f172a">llm.py</text>
+  <text x="755" y="400" text-anchor="middle" font-size="8" fill="#6b7280">OpenAI + fallback</text>
+
+  <!-- Service boxes - row 2 -->
+  <rect x="50" y="420" width="120" height="40" rx="3" fill="#fff" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="110" y="437" text-anchor="middle" font-size="10" font-weight="500" fill="#0f172a">rule_evaluation.py</text>
+  <text x="110" y="450" text-anchor="middle" font-size="8" fill="#6b7280">Rule → finding pipeline</text>
+
+  <rect x="185" y="420" width="120" height="40" rx="3" fill="#fff" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="245" y="437" text-anchor="middle" font-size="10" font-weight="500" fill="#0f172a">finding_service.py</text>
+  <text x="245" y="450" text-anchor="middle" font-size="8" fill="#6b7280">Item-by-item resolution</text>
+
+  <rect x="320" y="420" width="130" height="40" rx="3" fill="#fff" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="385" y="437" text-anchor="middle" font-size="10" font-weight="500" fill="#0f172a">conflict_service.py</text>
+  <text x="385" y="450" text-anchor="middle" font-size="8" fill="#6b7280">Detect contradictions</text>
+
+  <rect x="465" y="420" width="140" height="40" rx="3" fill="#fff" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="535" y="437" text-anchor="middle" font-size="10" font-weight="500" fill="#0f172a">orchestrator.py</text>
+  <text x="535" y="450" text-anchor="middle" font-size="8" fill="#6b7280">Stage tracking · Cost timing</text>
+
+  <rect x="620" y="420" width="185" height="40" rx="3" fill="#fff" stroke="#e5e7eb" stroke-width="1"/>
+  <text x="712" y="437" text-anchor="middle" font-size="10" font-weight="500" fill="#0f172a">superdocs_client.py</text>
+  <text x="712" y="450" text-anchor="middle" font-size="8" fill="#6b7280">upload/chat/approve/export (A3)</text>
+
+  <!-- ===== DATA LAYER ===== -->
+  <rect x="30" y="500" width="540" height="80" rx="6" fill="#fdf2f8" stroke="#fbcfe8" stroke-width="1"/>
+  <text x="45" y="518" font-size="10" font-weight="600" fill="#9d174d" letter-spacing="1">DATA</text>
+
+  <!-- PostgreSQL -->
+  <rect x="50" y="530" width="250" height="38" rx="4" fill="#fff" stroke="#e9d5ff" stroke-width="1"/>
+  <text x="175" y="547" text-anchor="middle" font-size="10" font-weight="600" fill="#0f172a">PostgreSQL 16</text>
+  <text x="175" y="560" text-anchor="middle" font-size="8" fill="#6b7280">runs · documents · evidence · findings · conflicts · deliverables · rules</text>
+
+  <!-- pgvector -->
+  <rect x="320" y="530" width="230" height="38" rx="4" fill="#fff" stroke="#e9d5ff" stroke-width="1"/>
+  <text x="435" y="547" text-anchor="middle" font-size="10" font-weight="600" fill="#0f172a">pgvector extension</text>
+  <text x="435" y="560" text-anchor="middle" font-size="8" fill="#6b7280">Semantic embeddings · keyword fallback</text>
+
+  <!-- ===== TASK 2 SKILLS ===== -->
+  <rect x="590" y="500" width="280" height="80" rx="6" fill="#f5f3ff" stroke="#ddd6fe" stroke-width="1"/>
+  <text x="605" y="518" font-size="10" font-weight="600" fill="#5b21b6" letter-spacing="1">TASK 2 SKILLS</text>
+
+  <!-- SOP Training -->
+  <rect x="605" y="530" width="120" height="38" rx="3" fill="#fff" stroke="#c4b5fd" stroke-width="1"/>
+  <text x="665" y="547" text-anchor="middle" font-size="10" font-weight="500" fill="#0f172a">SOP Packet</text>
+  <text x="665" y="560" text-anchor="middle" font-size="8" fill="#6b7280">delta diff · roles · quiz</text>
+
+  <!-- Report Writer -->
+  <rect x="740" y="530" width="120" height="38" rx="3" fill="#fff" stroke="#c4b5fd" stroke-width="1"/>
+  <text x="800" y="547" text-anchor="middle" font-size="10" font-weight="500" fill="#0f172a">Report Writer</text>
+  <text x="800" y="560" text-anchor="middle" font-size="8" fill="#6b7280">MCP skill · export</text>
+
+  <!-- ===== FLOW ARROWS ===== -->
+  <!-- Orchestration to Services -->
+  <line x1="300" y1="320" x2="300" y2="340" stroke="#2563eb" stroke-width="1.2" marker-end="url(#arrow-blue)"/>
+  <line x1="500" y1="320" x2="500" y2="340" stroke="#2563eb" stroke-width="1.2" marker-end="url(#arrow-blue)"/>
+
+  <!-- Services to Data -->
+  <line x1="175" y1="460" x2="175" y2="500" stroke="#2563eb" stroke-width="1.2" marker-end="url(#arrow-blue)"/>
+  <line x1="435" y1="460" x2="435" y2="500" stroke="#2563eb" stroke-width="1.2" marker-end="url(#arrow-blue)"/>
+
+  <!-- Services to Skills -->
+  <line x1="712" y1="460" x2="712" y2="500" stroke="#2563eb" stroke-width="1.2" marker-end="url(#arrow-blue)"/>
+
+  <!-- ===== FOOTER ===== -->
+  <text x="450" y="610" text-anchor="middle" font-size="10" fill="#64748b">Python 3.10 · FastAPI · PostgreSQL 16 · pgvector · React · Vite · MCP · LangGraph · Docker Compose</text>
+
+  <!-- Legend -->
+  <rect x="30" y="630" width="840" height="70" rx="4" fill="#f1f5f9" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="50" y="648" font-size="9" font-weight="600" fill="#334155">KEY PROPERTIES</text>
+  <text x="50" y="662" font-size="9" fill="#475569">Visible stages: INGEST → EXTRACT → ANALYZE → REVIEW → COMPLETE</text>
+  <text x="50" y="676" font-size="9" fill="#475569">Resumable: per-document checkpoints · Never bluffs: NULL offsets over fabricated</text>
+  <text x="50" y="690" font-size="9" fill="#475569">155 tests, zero live keys · MCP server: 14 tools · Deterministic fallback on all LLM components</text>
+</svg>

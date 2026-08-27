@@ -155,6 +155,9 @@ def process_run(db: Session, run_id: UUID) -> Run:
 
     documents = _get_documents(db, run_id)
 
+    # Track whether any AI-backed stage degraded to deterministic.
+    ai_degraded = False
+
     try:
         # ---------------------------------------------------------
         # Extraction stage
@@ -258,6 +261,10 @@ def process_run(db: Session, run_id: UUID) -> Run:
                 document.key_entities = analysis_result.get("key_entities")
                 document.claims = analysis_result.get("claims")
 
+                # Track whether analysis degraded to deterministic.
+                if analysis_result.get("degraded", False):
+                    ai_degraded = True
+
                 # Persist each document immediately.
                 db.commit()
 
@@ -296,6 +303,7 @@ def process_run(db: Session, run_id: UUID) -> Run:
                     run.id,
                     exc,
                 )
+                ai_degraded = True
 
             _track_cost(run, "vector_index", vector_start)
             db.commit()
@@ -312,12 +320,15 @@ def process_run(db: Session, run_id: UUID) -> Run:
                     deliverable.id,
                     run.id,
                 )
+                if getattr(deliverable, "_llm_degraded", False):
+                    ai_degraded = True
             except Exception as exc:
                 logger.warning(
                     "Deliverable generation failed for run %s: %s",
                     run.id,
                     exc,
                 )
+                ai_degraded = True
 
             _track_cost(run, "deliverable", deliverable_start)
             db.commit()
@@ -326,6 +337,7 @@ def process_run(db: Session, run_id: UUID) -> Run:
             run.current_stage = ProcessingStage.REVIEW
             run.status = RunStatus.PAUSED
             run.review_status = ReviewStatus.PENDING
+            run.ai_degraded = ai_degraded
             run.updated_at = datetime.now(timezone.utc)
             run.completed_at = None
 

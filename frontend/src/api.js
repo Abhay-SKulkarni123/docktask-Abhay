@@ -1,7 +1,34 @@
-const API_URL = "http://127.0.0.1:8000";
+// Use an explicit backend URL when provided (e.g. VITE_API_URL),
+// otherwise fall back to the same-origin "/api" path served by the
+// Vite dev-server proxy (see vite.config.js). This keeps browser
+// requests same-origin, so no CORS is involved in development.
+const API_URL = import.meta.env.VITE_API_URL || "/api";
+
+function isNetworkError(err) {
+  // A fetch failure before an HTTP response (TypeError: "Failed to fetch")
+  // means the request never reached a working server — e.g. the backend is
+  // down or unreachable. translateNetworkError turns this into a clear,
+  // actionable message instead of a raw "Failed to fetch".
+  return (
+    err instanceof TypeError ||
+    (err && typeof err.message === "string" && /fetch|network|failed to fetch/i.test(err.message))
+  );
+}
+
+export function translateNetworkError(err) {
+  if (isNetworkError(err)) {
+    return "Unable to reach the analysis service. Make sure the backend is running on port 8000.";
+  }
+  return err && typeof err.message === "string" ? err.message : String(err);
+}
 
 async function request(path, options = {}) {
-  const response = await fetch(`${API_URL}${path}`, options);
+  let response;
+  try {
+    response = await fetch(`${API_URL}${path}`, options);
+  } catch (err) {
+    throw new Error(translateNetworkError(err), { cause: err });
+  }
 
   if (!response.ok) {
     let message = `Backend returned ${response.status}`;
@@ -39,10 +66,6 @@ export function createRun() {
 
 export function listRuns() {
   return request("/runs");
-}
-
-export function getRun(runId) {
-  return request(`/runs/${runId}`);
 }
 
 export function getRunDetail(runId) {
@@ -85,15 +108,6 @@ export function detectConflicts(runId) {
   return request(`/runs/${runId}/conflicts`, { method: "POST" });
 }
 
-// Deliverable
-export function getDeliverable(runId) {
-  return request(`/runs/${runId}/deliverable`);
-}
-
-export function generateDeliverable(runId) {
-  return request(`/runs/${runId}/deliverable`, { method: "POST" });
-}
-
 // Rules
 export function listRules(runId) {
   return request(`/runs/${runId}/rules`);
@@ -122,6 +136,14 @@ export function resolveFinding(runId, findingId) {
   });
 }
 
+// Chat
+export function askChat(runId, message, context) {
+  return request(
+    `/runs/${runId}/chat`,
+    jsonOptions("POST", { message, context }),
+  );
+}
+
 // Search & watcher
 export function searchDocuments(runId, query, limit = 5) {
   return request(
@@ -139,8 +161,4 @@ export function startWatcher(runId, watchDir) {
 
 export function stopWatcher(runId) {
   return request(`/runs/${runId}/watch/stop`, { method: "POST" });
-}
-
-export function getWatcherStatus(runId) {
-  return request(`/runs/${runId}/watch`);
 }

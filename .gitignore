@@ -13,6 +13,8 @@ __pycache__/
 node_modules/
 dist/
 build/
+.next/
+out/
 
 # IDE
 .vscode/
@@ -34,3 +36,8 @@ uploads/
 
 # Docker
 postgres-data/
+
+# Standalone Next.js portfolio app (has its own git repo + remote:
+# Abhay-SKulkarni123/docktask-Abhay). Kept out of this repo to avoid a
+# broken gitlink; it deploys independently.
+superdocs-portfolio/

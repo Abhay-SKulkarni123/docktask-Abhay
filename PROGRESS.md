@@ -71,6 +71,23 @@ fabricating a location.
 
 **Why:** "It never bluffs" — a wrong offset is worse than an admitted gap.
 
+### A8. AI degradation is visible via `ai_degraded` flag
+**Decision:** The `Run.ai_degraded` boolean field (nullable, exposed in API
+response) tracks whether any AI-backed stage fell back to deterministic
+behavior during processing. Set to `True` when: analysis falls back to
+deterministic, vector indexing fails, or LLM deliverable generation falls
+back. Stays `None` for unprocessed runs.
+
+**Why:** During manual testing with an OpenAI key that has insufficient
+quota, the system correctly degrades gracefully (analysis → deterministic,
+vector indexing → caught + continues, deliverable → deterministic fallback)
+but the 200 response was indistinguishable from full AI success. The flag
+makes degradation transparent to callers without changing the graceful
+degradation contract.
+
+**Trade-off:** Not a per-stage breakdown (too granular); a single boolean
+that says "at least one AI stage used deterministic fallback."
+
 ---
 
 ## Scope Cuts (defended)

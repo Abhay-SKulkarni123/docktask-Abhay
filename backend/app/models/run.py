@@ -128,3 +128,8 @@ class Run(Base):
         Float,
         nullable=True,
     )
+
+    ai_degraded: Mapped[bool | None] = mapped_column(
+        nullable=True,
+        default=None,
+    )

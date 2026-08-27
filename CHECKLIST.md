@@ -261,3 +261,20 @@ See section 1C-scores above for the itemized breakdown vs. the assignment PDF.
 Path to 100: live SuperDocs endpoint verification (A3), LLM-assisted conflict
 reasoning, persistent watcher registry, explicit no-findings test, and a
 live-key cost-tracking run.
+
+## AI Degradation Transparency (post-investigation)
+
+When an OpenAI API key is configured but has insufficient quota, the
+processing pipeline degrades gracefully:
+
+| Stage | Behavior | ai_degraded set? |
+|---|---|---|
+| Analysis | `analyze_text()` catches 429 → deterministic fallback | Yes (via `degraded` flag) |
+| Vector indexing | `VectorStore.index_run_documents()` raises → caught by orchestrator | Yes |
+| Deliverable | `_llm_deliverable()` raises → try/except → deterministic | Yes |
+
+The run still reaches `status=paused, current_stage=review` (200 OK).
+The `ai_degraded` field in the API response makes this visible.
+
+Regression tests: `tests/test_ai_degraded.py` (11 tests).
+Full suite: 184/184 pass.

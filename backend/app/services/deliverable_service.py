@@ -239,10 +239,22 @@ def generate_deliverable(
     if title is None:
         title = f"Analysis Report — Run {run_id}"
 
+    llm_degraded = False
+
     if is_llm_available() and evidence:
-        content, evidence_links = _llm_deliverable(documents, evidence)
+        try:
+            content, evidence_links = _llm_deliverable(documents, evidence)
+        except Exception as exc:
+            logger.warning(
+                "LLM deliverable generation failed, falling back to deterministic: %s",
+                exc,
+            )
+            content, evidence_links = _deterministic_deliverable(documents, evidence)
+            llm_degraded = True
     else:
         content, evidence_links = _deterministic_deliverable(documents, evidence)
+        if is_llm_available():
+            llm_degraded = True
 
     # Check for existing deliverable (idempotent)
     existing = db.scalar(
@@ -257,6 +269,7 @@ def generate_deliverable(
         existing.updated_at = run.updated_at
         db.commit()
         db.refresh(existing)
+        existing._llm_degraded = llm_degraded
         return existing
 
     deliverable = Deliverable(
@@ -272,6 +285,7 @@ def generate_deliverable(
     db.commit()
     db.refresh(deliverable)
 
+    deliverable._llm_degraded = llm_degraded
     logger.info("Generated deliverable %s for run %s", deliverable.id, run_id)
 
     return deliverable

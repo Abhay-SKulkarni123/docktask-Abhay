@@ -26,3 +26,4 @@ class RunResponse(BaseModel):
     updated_at: datetime
     started_at: datetime | None
     completed_at: datetime | None
+    ai_degraded: bool | None = None

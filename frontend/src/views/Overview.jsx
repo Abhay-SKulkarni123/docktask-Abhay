@@ -1,221 +1,215 @@
 import { useEffect, useState } from "react";
-import StatusDot from "../components/StatusDot.jsx";
-import { checkHealth, listRuns } from "../api.js";
+import { listRuns, checkHealth } from "../api.js";
+import { filterSessionRuns } from "../session.js";
 
-function HealthCard({ label, value, status, error }) {
-  return (
-    <div className="health-card">
-      <div className="health-card-top">
-        <span>{label}</span>
-        <StatusDot status={status} />
-      </div>
+const WORKFLOW = [
+  { num: "01", title: "Upload", text: "Add the documents you want to analyze — contracts, policies, SOPs." },
+  { num: "02", title: "Analyze", text: "SuperDocs extracts content, evidence and structured information." },
+  { num: "03", title: "Review", text: "Inspect evidence, conflicts and findings before accepting the result." },
+  { num: "04", title: "Deliver", text: "Review the grounded report and approve the final output." },
+];
 
-      <strong>{value}</strong>
+const FEATURES = [
+  {
+    icon: "◈",
+    title: "Grounded in evidence",
+    text: "Every finding traces back to the exact source passage it came from.",
+  },
+  {
+    icon: "⚡",
+    title: "Conflicts surfaced",
+    text: "Contradictory instructions across documents are flagged for review.",
+  },
+  {
+    icon: "✓",
+    title: "Human in the loop",
+    text: "Nothing ships until you review the evidence and approve the deliverable.",
+  },
+];
 
-      {error && <p>{error}</p>}
-    </div>
-  );
-}
-
-export default function Overview({ onOpenRun, onStartUpload }) {
-  const [health, setHealth] = useState(null);
-  const [checking, setChecking] = useState(true);
-  const [healthError, setHealthError] = useState(null);
+export default function Overview({ onOpenRun, onStartAnalysis, onViewAll }) {
   const [runs, setRuns] = useState([]);
-  const [runsLoaded, setRunsLoaded] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [, setHealth] = useState("checking");
 
   useEffect(() => {
     let cancelled = false;
 
-    async function load() {
+    (async () => {
       try {
         const data = await checkHealth();
-        if (!cancelled) {
-          setHealth(data);
-          setHealthError(null);
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setHealth(null);
-          setHealthError(err.message);
-        }
-      } finally {
-        if (!cancelled) setChecking(false);
-      }
-
-      try {
-        const allRuns = await listRuns();
-        if (!cancelled) {
-          setRuns(allRuns);
-          setRunsLoaded(true);
-        }
+        if (!cancelled) setHealth(data?.status === "ok" ? "connected" : "error");
       } catch {
-        if (!cancelled) setRunsLoaded(true);
+        if (!cancelled) setHealth("error");
       }
-    }
+    })();
 
-    load();
+    (async () => {
+      try {
+        const data = await listRuns();
+        if (!cancelled) setRuns(filterSessionRuns(data));
+      } catch {
+        // no-op
+      } finally {
+        if (!cancelled) setLoaded(true);
+      }
+    })();
+
     return () => {
       cancelled = true;
     };
   }, []);
 
-  const backendConnected = health?.status === "ok";
-  const databaseConnected = health?.database === "connected";
-  const recentRuns = runs.slice(-5).reverse();
+  const latest = [...runs].reverse().slice(0, 5);
 
   return (
     <>
-      <section className="welcome-section">
-        <div>
-          <div className="eyebrow">DOCUMENT INTELLIGENCE PLATFORM</div>
-
-          <h1>Good morning.</h1>
-
-          <p>Turn documents into structured insights with SuperDocs.</p>
-        </div>
-
-        <button className="secondary-button" type="button">
-          View documentation
-          <span>↗</span>
-        </button>
-      </section>
-
-      <section className="hero-panel">
-        <div className="hero-content">
-          <div className="hero-badge">
-            <span className="spark">✦</span>
-            Agentic document workflow
-          </div>
-
-          <h2>
-            From document to
-            <br />
-            <span>useful insight.</span>
-          </h2>
-
-          <p>
-            Upload related documents and let SuperDocs extract, analyze,
-            ground every claim in evidence, and prepare the review for you.
-          </p>
-
-          <button className="hero-button" type="button" onClick={onStartUpload}>
-            <span className="upload-symbol">↑</span>
-            Upload your first document
+      <section className="hero">
+        <div className="hero-eyebrow">Document intelligence</div>
+        <h1>
+          Turn complex documents into{" "}
+          <span className="accent">review-ready intelligence</span>.
+        </h1>
+        <p className="lede">
+          Upload your source documents. SuperDocs extracts information, connects
+          findings back to evidence, identifies conflicts, and prepares a
+          structured deliverable for human review.
+        </p>
+        <div className="hero-actions">
+          <button className="btn btn-primary btn-lg" onClick={onStartAnalysis}>
+            Start a new analysis
           </button>
-        </div>
-
-        <div className="hero-visual" aria-hidden="true">
-          <div className="document-stack">
-            <div className="document-back" />
-            <div className="document-middle" />
-
-            <div className="document-front">
-              <div className="document-top-line" />
-              <div className="document-title-line" />
-              <div className="document-line long" />
-              <div className="document-line medium" />
-              <div className="document-line short" />
-
-              <div className="document-analysis">
-                <span>AI analysis</span>
-                <div className="analysis-bars">
-                  <i />
-                  <i />
-                  <i />
-                </div>
-              </div>
-            </div>
-
-            <div className="floating-chip chip-one">
-              <span>✓</span>
-              Extracted
-            </div>
-
-            <div className="floating-chip chip-two">
-              <span>✦</span>
-              Analyzing
-            </div>
-          </div>
+          <span className="hero-note">
+            Upload PDF, DOCX, TXT and more
+          </span>
         </div>
       </section>
 
-      <section className="section-heading">
-        <div>
-          <h2>System overview</h2>
-          <p>Everything is ready when you are.</p>
-        </div>
-      </section>
-
-      <section className="health-grid">
-        <HealthCard
-          label="Backend"
-          value={
-            checking ? "Checking..." : backendConnected ? "Connected" : "Unavailable"
-          }
-          status={checking ? "checking" : backendConnected ? "connected" : "error"}
-          error={!checking && healthError ? healthError : null}
-        />
-
-        <HealthCard
-          label="Database"
-          value={
-            checking
-              ? "Checking..."
-              : databaseConnected
-                ? "Connected"
-                : "Unavailable"
-          }
-          status={
-            checking ? "checking" : databaseConnected ? "connected" : "error"
-          }
-        />
-
-        <HealthCard label="Workflow" value="Ready" status="connected" />
-      </section>
-
-      <section className="activity-section">
-        <div className="section-heading">
-          <div>
-            <h2>Recent activity</h2>
-            <p>Your latest document workflows.</p>
-          </div>
-        </div>
-
-        {recentRuns.length === 0 && runsLoaded && (
-          <div className="empty-activity">
-            <div className="empty-icon">✦</div>
-
-            <div>
-              <h3>No recent activity</h3>
-              <p>Upload your first document to start an analysis workflow.</p>
+      <section className="workflow">
+        <div className="section-label">How it works</div>
+        <div className="workflow-grid">
+          {WORKFLOW.map((step) => (
+            <div className="workflow-step" key={step.num}>
+              <div className="workflow-step-num">{step.num}</div>
+              <h3>{step.title}</h3>
+              <p>{step.text}</p>
             </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="features">
+        <div className="section-label">Why SuperDocs</div>
+        <div className="feature-grid">
+          {FEATURES.map((f) => (
+            <div className="feature" key={f.title}>
+              <div className="feature-icon">{f.icon}</div>
+              <h3>{f.title}</h3>
+              <p>{f.text}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="latest">
+        <div className="latest-head">
+          <h2>Your analyses</h2>
+          {latest.length > 0 && (
+            <button className="btn btn-ghost" onClick={onViewAll}>
+              View all →
+            </button>
+          )}
+        </div>
+
+        {loaded && latest.length === 0 && (
+          <div className="empty">
+            <div className="empty-icon">▤</div>
+            <h3>No analyses yet</h3>
+            <p>
+              Upload your first documents to see how SuperDocs extracts,
+              connects, and prepares them for review.
+            </p>
+            <button className="btn btn-primary" onClick={onStartAnalysis}>
+              Start your first analysis
+            </button>
           </div>
         )}
 
-        {recentRuns.length > 0 && (
-          <div className="run-list">
-            {recentRuns.map((run) => (
+        {latest.length > 0 && (
+          <div className="latest-list">
+            {latest.map((run) => (
               <button
                 key={run.id}
-                type="button"
-                className="run-row"
+                className="run-card"
                 onClick={() => onOpenRun(run.id)}
               >
-                <StatusDot status={run.status} />
-
-                <span className="run-row-name">Run {run.id.slice(0, 8)}…</span>
-
-                <span className="run-row-stage">{run.current_stage}</span>
-
-                <span className="run-row-review">{run.review_status}</span>
-
-                <span className="run-row-arrow">→</span>
+                <div className="run-card-main">
+                  <div className="run-card-title">
+                    {labelRun(run)}
+                  </div>
+                  <div className="run-card-meta">
+                    {run.created_at
+                      ? new Date(run.created_at).toLocaleString()
+                      : ""}{" "}
+                    · {friendlyStage(run.current_stage)} · {friendlyReview(run.review_status)}
+                  </div>
+                </div>
+                <div className="run-card-right">
+                  <StatusBadge status={run.status} />
+                  <span style={{ color: "var(--ink-4)" }}>→</span>
+                </div>
               </button>
             ))}
           </div>
         )}
+
+        <div className="system-strip">
+          <span className={`status-dot ${""}`} />
+          System ready — analyses run locally against your documents.
+        </div>
       </section>
     </>
+  );
+}
+
+function labelRun(run) {
+  const n = String(run.id).split("-")[0];
+  return `Analysis #${n}`;
+}
+
+function friendlyStage(stage) {
+  if (!stage) return "—";
+  const map = {
+    ingest: "Ingesting",
+    extract: "Extracting",
+    analyze: "Analyzing",
+    review: "Awaiting review",
+    commit: "Finalizing",
+    complete: "Complete",
+  };
+  return map[stage] || stage;
+}
+
+function friendlyReview(s) {
+  if (!s || s === "pending") return "";
+  const map = { approved: "Approved", rejected: "Rejected" };
+  return map[s] || s;
+}
+
+function StatusBadge({ status }) {
+  const map = {
+    completed: ["badge-success", "Complete"],
+    complete: ["badge-success", "Complete"],
+    running: ["badge-active", "Processing"],
+    pending: ["badge-active", "Queued"],
+    failed: ["badge-danger", "Failed"],
+    paused: ["badge-watch", "In review"],
+  };
+  const [cls, label] = map[status] || ["badge-neutral", status];
+  return (
+    <span className={`badge ${cls}`}>
+      <span className="dot" />
+      {label}
+    </span>
   );
 }

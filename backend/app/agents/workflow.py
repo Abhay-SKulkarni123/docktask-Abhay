@@ -15,6 +15,7 @@ def analyze_document(state: DocumentState) -> DocumentState:
         "sentence_count": result.sentence_count,
         "key_entities": result.key_entities,
         "claims": result.claims,
+        "degraded": result.degraded,
         "status": "analyzed",
     }
 

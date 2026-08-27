@@ -111,9 +111,15 @@ def analyze_text(text: str) -> dict:
     """
     if is_llm_available():
         try:
-            return _llm_analysis(text)
+            result = _llm_analysis(text)
+            result["degraded"] = False
+            return result
         except Exception as exc:
             logger.warning("LLM analysis failed, falling back to deterministic: %s", exc)
-            return _deterministic_analysis(text)
+            result = _deterministic_analysis(text)
+            result["degraded"] = True
+            return result
 
-    return _deterministic_analysis(text)
+    result = _deterministic_analysis(text)
+    result["degraded"] = True
+    return result

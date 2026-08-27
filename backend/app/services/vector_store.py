@@ -17,7 +17,11 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from backend.app.models.document import Document
-from backend.app.services.llm import get_llm_client, is_llm_available
+from backend.app.services.llm import (
+    EMBEDDING_MODEL_DIM,
+    get_llm_client,
+    is_llm_available,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +34,7 @@ class VectorStore:
     in-memory store so the system remains functional.
     """
 
-    EMBEDDING_DIM = 384  # Match text-embedding-3-small
+    EMBEDDING_DIM = EMBEDDING_MODEL_DIM  # text-embedding-3-small (real LLM)
 
     def __init__(self, db: Session) -> None:
         self._db = db
@@ -47,15 +51,48 @@ class VectorStore:
             return False
 
     def _ensure_vector_column(self) -> None:
-        """Ensure the documents table has a vector column for embeddings."""
+        """Ensure the documents table has a vector column of the right dims."""
         if not self._use_pgvector:
             return
 
+        dim = self.EMBEDDING_DIM
         try:
+            # Detect the current dimension of an existing embedding column.
+            current_dim: int | None = None
+            col_type = self._db.execute(
+                text(
+                    "SELECT format_type(a.atttypid, a.atttypmod) "
+                    "FROM pg_attribute a "
+                    "JOIN pg_class c ON c.oid = a.attrelid "
+                    "JOIN pg_namespace n ON n.oid = c.relnamespace "
+                    "WHERE c.relname = 'documents' AND a.attname = 'embedding'"
+                )
+            ).fetchone()
+
+            if col_type and col_type[0]:
+                raw = col_type[0]
+                if "(" in raw and ")" in raw:
+                    try:
+                        current_dim = int(raw[raw.index("(") + 1 : raw.index(")")])
+                    except ValueError:
+                        current_dim = None
+
+            # The column exists but at an incompatible dimension (e.g. the old
+            # 384-dim deterministic schema). Drop it (and its index) so it can
+            # be recreated at the active dimension; old embeddings are
+            # provider-incompatible and get regenerated on the next run.
+            if current_dim is not None and current_dim != dim:
+                self._db.execute(
+                    text("DROP INDEX IF EXISTS ix_documents_embedding")
+                )
+                self._db.execute(
+                    text("ALTER TABLE documents DROP COLUMN IF EXISTS embedding")
+                )
+
             self._db.execute(
                 text(
-                    "ALTER TABLE documents ADD COLUMN IF NOT EXISTS "
-                    "embedding vector(384)"
+                    f"ALTER TABLE documents ADD COLUMN IF NOT EXISTS "
+                    f"embedding vector({dim})"
                 )
             )
             self._db.execute(
@@ -66,7 +103,7 @@ class VectorStore:
             )
             self._db.commit()
         except Exception as exc:
-            logger.warning("Could not create vector column: %s", exc)
+            logger.warning("Could not ensure vector column: %s", exc)
             self._use_pgvector = False
 
     def embed_text(self, text: str) -> list[float]:

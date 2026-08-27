@@ -1,4 +1,10 @@
-const STAGES = ["ingest", "extract", "analyze", "review", "complete"];
+const STAGE_ORDER = [
+  "ingest",
+  "extract",
+  "analyze",
+  "review",
+  "complete",
+];
 
 const STAGE_LABELS = {
   ingest: "Ingest",
@@ -9,32 +15,39 @@ const STAGE_LABELS = {
 };
 
 export default function StageStepper({ currentStage, runStatus }) {
-  const currentIndex = STAGES.indexOf(currentStage);
-  const failed = runStatus === "failed";
+  if (!currentStage) return null;
+
+  const idx = STAGE_ORDER.indexOf(currentStage);
+  const isFailed = runStatus === "failed";
+  // When the pipeline reaches its final "complete" stage, every stage —
+  // including Complete itself — is done.
+  const pipelineComplete =
+    !isFailed && currentStage === "complete";
 
   return (
-    <div className="stage-stepper">
-      {STAGES.map((stage, index) => {
-        let state = "upcoming";
+    <div className="stage-track">
+      {STAGE_ORDER.map((s, i) => {
+        const isDone = !isFailed && (pipelineComplete || idx > i);
+        const isCurrent = s === currentStage;
 
-        if (failed && index === currentIndex) {
-          state = "failed";
-        } else if (index < currentIndex) {
-          state = "done";
-        } else if (index === currentIndex) {
-          state = runStatus === "completed" ? "done" : "active";
-        }
+        const cls = [
+          "stage",
+          isDone ? "done" : "",
+          isCurrent ? "active" : "",
+        ]
+          .filter(Boolean)
+          .join(" ");
 
         return (
-          <div key={stage} className={`stage-step ${state}`}>
-            <span className="stage-marker" />
-
-            <span className="stage-label">{STAGE_LABELS[stage]}</span>
-
-            {index < STAGES.length - 1 && (
-              <span className="stage-connector" />
+          <span key={s} className="stage-track-item" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <span className={cls}>
+              <span className="stage-marker">{isDone ? "✓" : ""}</span>
+              <span>{STAGE_LABELS[s] || s}</span>
+            </span>
+            {i < STAGE_ORDER.length - 1 && (
+              <span className={`stage-connector ${isDone ? "done" : ""}`} />
             )}
-          </div>
+          </span>
         );
       })}
     </div>

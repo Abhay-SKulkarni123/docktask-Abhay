@@ -258,6 +258,9 @@ def structure_report(
 
     Uses the LLM when available; otherwise uses deterministic heuristics.
     """
+    if not research_text or not research_text.strip():
+        raise ValueError("research_text must not be empty")
+
     if is_llm_available():
         try:
             return _llm_structure(research_text, title)
@@ -298,15 +301,28 @@ def render_report_with_template(
     structured: dict[str, Any],
     template: str,
 ) -> str:
-    """Render a report using a custom template."""
-    return template.format(
-        title=structured["title"],
-        summary=structured["summary"],
-        findings="\n".join(
+    """Render a report using a custom template.
+
+    Missing placeholders are replaced with empty strings instead of
+    raising KeyError.
+    """
+    safe_values = {
+        "title": structured.get("title", ""),
+        "summary": structured.get("summary", ""),
+        "findings": "\n".join(
             f"- {f}" for f in structured.get("findings", [])
         ),
-        raw_research=structured.get("raw_research", ""),
-    )
+        "raw_research": structured.get("raw_research", ""),
+    }
+
+    # Only replace placeholders that exist in the template.
+    result = template
+    for key, value in safe_values.items():
+        placeholder = "{{" + key + "}}"
+        if placeholder in result:
+            result = result.replace(placeholder, value)
+
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -323,7 +339,10 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> dict[
     args = arguments or {}
 
     if name == "write_report":
-        research_text = args["research_text"]
+        research_text = args.get("research_text", "")
+        if not research_text.strip():
+            return {"error": "research_text must not be empty"}
+
         title = args.get("title")
         export_format = args.get("export_format", "none")
         use_superdocs = args.get("use_superdocs", False)
@@ -383,8 +402,14 @@ async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> dict[
         return result
 
     elif name == "write_report_with_template":
-        research_text = args["research_text"]
-        template = args["template"]
+        research_text = args.get("research_text", "")
+        if not research_text.strip():
+            return {"error": "research_text must not be empty"}
+
+        template = args.get("template", "")
+        if not template.strip():
+            return {"error": "template must not be empty"}
+
         title = args.get("title")
 
         structured = structure_report(research_text, title)

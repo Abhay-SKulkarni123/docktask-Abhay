@@ -197,6 +197,15 @@ class TrainingPacketGenerator:
 
         The handout covers ONLY the deltas, not the full SOP.
         """
+        if not old_sop_text.strip():
+            raise ValueError("old_sop_text must not be empty")
+        if not new_sop_text.strip():
+            raise ValueError("new_sop_text must not be empty")
+        if role not in self.ROLES:
+            logger.warning(
+                "Unknown role '%s'; falling back to 'operator' config", role
+            )
+
         if revision_number is None:
             revision_number = self._analyzer.extract_revision_number(new_sop_text)
 
@@ -383,7 +392,7 @@ class TrainingPacketGenerator:
         lines.append(f"# {role_config['title']}")
         lines.append(f"## Revision {revision_number}")
         lines.append("")
-        lines.append("**Focus:** {role_config['focus']}")
+        lines.append(f"**Focus:** {role_config['focus']}")
         lines.append("")
 
         if diagram_url:
@@ -462,6 +471,11 @@ class SOPTrainingPacketService:
 
         Returns a dict mapping role name to TrainingPacket.
         """
+        if not old_sop_text.strip():
+            raise ValueError("old_sop_text must not be empty")
+        if not new_sop_text.strip():
+            raise ValueError("new_sop_text must not be empty")
+
         if roles is None:
             roles = list(self._generator.ROLES.keys())
 

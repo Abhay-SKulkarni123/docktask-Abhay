@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { createRun, uploadDocument } from "../api.js";
+import { createRun, translateNetworkError, uploadDocument } from "../api.js";
 
 const ALLOWED_TYPES = [
   "application/pdf",
@@ -47,53 +47,32 @@ export default function Documents({ onOpenRun }) {
 
     try {
       const run = await createRun();
-
       for (const file of selectedFiles) {
         await uploadDocument(run.id, file);
       }
-
       setResult(run);
       setSelectedFiles([]);
     } catch (err) {
-      setError(err.message);
+      setError(translateNetworkError(err));
     } finally {
       setUploading(false);
     }
   };
 
+  const totalSize = selectedFiles.reduce((sum, f) => sum + f.size, 0);
+
   return (
     <>
-      <section className="section-heading">
-        <div>
-          <h2>Documents</h2>
-          <p>Upload a set of related documents — they form one analysis run.</p>
-        </div>
+      <div className="page-heading">
+        <h1>New analysis</h1>
+        <p>
+          Add the documents you want SuperDocs to analyze. They form a single
+          run and are processed together.
+        </p>
+      </div>
 
-        <button
-          className="primary-button"
-          type="button"
-          onClick={() => inputRef.current?.click()}
-          disabled={uploading}
-        >
-          <span>+</span>
-          Add documents
-        </button>
-      </section>
-
-      <input
-        ref={inputRef}
-        type="file"
-        multiple
-        accept=".pdf,.txt,.md,.html,.csv,.json"
-        onChange={(e) => {
-          addFiles(e.target.files);
-          e.target.value = "";
-        }}
-        style={{ display: "none" }}
-      />
-
-      <section
-        className="upload-dropzone large"
+      <div
+        className="dropzone"
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault();
@@ -103,81 +82,97 @@ export default function Documents({ onOpenRun }) {
         role="button"
         tabIndex={0}
       >
-        <span className="upload-dropzone-icon">↑</span>
-
+        <div className="dropzone-icon">↑</div>
         <strong>Drag documents here, or click to browse</strong>
+        <span>PDF · TXT · MD · HTML · CSV · JSON</span>
+      </div>
 
-        <span>PDF · TXT · MD · HTML · CSV · JSON — one run per upload batch</span>
-      </section>
+      <input
+        ref={inputRef}
+        className="file-input-hidden"
+        type="file"
+        multiple
+        accept=".pdf,.txt,.md,.html,.csv,.json"
+        onChange={(e) => {
+          addFiles(e.target.files);
+          e.target.value = "";
+        }}
+      />
 
-      {error && <div className="inline-error">{error}</div>}
+      {error && (
+        <div className="system-strip" style={{ marginTop: 16, color: "var(--danger)" }}>
+          {error}
+        </div>
+      )}
 
       {selectedFiles.length > 0 && (
-        <section className="panel">
-          <div className="panel-header">
-            <h3>
-              Ready to analyze — {selectedFiles.length} document
-              {selectedFiles.length > 1 ? "s" : ""}
-            </h3>
-
-            <div className="panel-actions">
-              <button
-                className="secondary-button"
-                type="button"
-                onClick={() => setSelectedFiles([])}
-                disabled={uploading}
-              >
-                Clear
-              </button>
-
-              <button
-                className="primary-button"
-                type="button"
-                onClick={startRun}
-                disabled={uploading}
-              >
-                {uploading ? "Uploading…" : `Start analysis run`}
-              </button>
-            </div>
+        <div className="panel" style={{ marginTop: 24 }}>
+          <div className="panel-title">
+            {selectedFiles.length} document{selectedFiles.length > 1 ? "s" : ""} ready
+          </div>
+          <div className="panel-desc">
+            {formatSize(totalSize)} total · {selectedFiles.length} file
+            {selectedFiles.length > 1 ? "s" : ""} selected
           </div>
 
           <ul className="doc-list">
             {selectedFiles.map((file) => (
-              <li key={`${file.name}-${file.size}`} className="doc-list-item">
-                <span className="doc-list-name">{file.name}</span>
-
-                <span className="doc-list-meta">
-                  {(file.size / 1024).toFixed(1)} KB
-                </span>
+              <li key={`${file.name}-${file.size}`} className="doc-row">
+                <div className="doc-row-icon">▤</div>
+                <div className="doc-row-body">
+                  <div className="doc-row-name">{file.name}</div>
+                  <div className="doc-row-meta">{formatSize(file.size)}</div>
+                </div>
               </li>
             ))}
           </ul>
-        </section>
+
+          <div style={{ display: "flex", gap: 10, marginTop: 20 }} className="review-gate-actions">
+            <button
+              className="btn btn-secondary"
+              type="button"
+              onClick={() => setSelectedFiles([])}
+              disabled={uploading}
+            >
+              Clear
+            </button>
+            <button
+              className="btn btn-primary btn-lg"
+              type="button"
+              onClick={startRun}
+              disabled={uploading}
+            >
+              {uploading ? "Uploading…" : "Create analysis run"}
+            </button>
+          </div>
+        </div>
       )}
 
       {result && (
-        <section className="panel success-panel">
-          <div className="success-icon">✓</div>
-
+        <div className="success-panel" style={{ marginTop: 24 }}>
+          <div className="success-dot">✓</div>
           <div>
-            <h3>Run created</h3>
-
+            <h3>Analysis run created</h3>
             <p>
-              All documents uploaded to run{" "}
-              <strong>{result.id.slice(0, 8)}…</strong>. Open it to process and
-              review.
+              {selectedDocsLabel(result)}. Open it to process and review.
             </p>
           </div>
-
-          <button
-            className="primary-button"
-            type="button"
-            onClick={() => onOpenRun(result.id)}
-          >
-            Open run →
+          <div className="spacer" />
+          <button className="btn btn-success" type="button" onClick={() => onOpenRun(result.id)}>
+            Open analysis →
           </button>
-        </section>
+        </div>
       )}
     </>
   );
+}
+
+function selectedDocsLabel(result) {
+  return `Run ${String(result.id).slice(0, 8)}… is ready for processing`;
+}
+
+function formatSize(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }

@@ -29,6 +29,9 @@ if "DATABASE_URL" not in os.environ:
 os.environ["OPENAI_API_KEY"] = ""
 os.environ["SUPERDOCS_API_KEY"] = ""
 os.environ["SUPERVISOR_API_KEY"] = ""
+# Disable the auto-detected free GitHub Copilot backend so tests never touch
+# the network and always use the deterministic fallback (hermetic by default).
+os.environ["SUPERDOCS_DISABLE_COPILOT"] = "1"
 
 import pytest
 from fastapi.testclient import TestClient

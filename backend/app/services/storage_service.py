@@ -1,8 +1,9 @@
 import hashlib
 from pathlib import Path
 
+from backend.app.core.config import settings
 
-STORAGE_ROOT = Path("uploads")
+STORAGE_ROOT = Path(settings.uploads_dir)
 
 
 def save_document(

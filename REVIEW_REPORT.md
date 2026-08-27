@@ -138,9 +138,9 @@ SuperDocs integration, and the full Task 1–4 deliverables.
 - [ ] **Agent "report writer" skill** — Package as Agent Skills spec, turn chat research into structured reports via SuperDocs
 - [ ] **SuperDocs API/MCP integration** — Connect to SuperDocs' actual API (upload, chat, approve, export)
 
-### 3.3 Task 3: Use Cases (NOT started)
-- [ ] Research and document 10 real-world use cases for SuperDocs
-- [ ] Name companies that would buy each use case
+### 3.3 Task 3: Use Cases ✅ DONE
+- [x] Research and document 10 real-world use cases for SuperDocs
+- [x] Name companies that would buy each use case
 
 ### 3.4 Task 4: Show It (NOT started)
 - [ ] Demo video (3-5 minutes)

@@ -40,12 +40,14 @@ def _find_offset(text: str, excerpt: str) -> tuple[int | None, int | None]:
     if start != -1:
         return start, start + len(excerpt)
 
-    # Try matching on the first 100 chars of the excerpt
+    # Try matching on the first 100 chars of the excerpt.
+    # Only the matched portion is reported — we never fabricate
+    # offsets beyond what was actually found (floor behavior B5).
     if len(excerpt) > 100:
         short = excerpt[:100]
         start = text.find(short)
         if start != -1:
-            return start, start + len(excerpt)
+            return start, start + len(short)
 
     return None, None
 

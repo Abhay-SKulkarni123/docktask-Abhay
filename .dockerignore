@@ -1,0 +1,46 @@
+# Local python / caches
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Secrets — never ship into the image
+.env
+.env.*
+!.env.example
+
+# Node / frontend / portfolio — not needed in the backend image
+node_modules/
+dist/
+build/
+.next/
+out/
+frontend/
+superdocs-portfolio/
+
+# Runtime / local data
+uploads/
+data/
+postgres-data/
+*.log
+
+# Docs / assessment artifacts — keep the image lean
+docs/
+*.pdf
+AUDIT.md
+CHECKLIST.md
+PROGRESS.md
+REVIEW_REPORT.md
+PROJECT_REPORT.md
+EVALUATION.md
+TASK.md
+USE_CASES.md
+TASK4_*.md
+TASK4_*.svg
+
+# IDE / OS
+.vscode/
+.DS_Store
+Thumbs.db

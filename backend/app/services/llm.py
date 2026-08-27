@@ -20,12 +20,148 @@ from tenacity import (
     retry,
     stop_after_attempt,
     wait_exponential,
-    retry_if_exception_type,
+    retry_if_exception,
 )
 
 from backend.app.core.config import settings
 
 logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# Provider resolution
+#
+# AI output is used when any of these are available (in order of precedence):
+#   1. LLM_BASE_URL pointing at Copilot (with LLM_API_KEY or opencode token)
+#   2. A saved GitHub Copilot token       -> free, reuses the token opencode
+#                                            already stores in auth.json
+#   3. LLM_API_KEY (+ LLM_BASE_URL)       -> any OpenAI-compatible endpoint
+#   4. OPENAI_API_KEY                     -> OpenAI (paid)
+# Otherwise the deterministic fallback is used and ai_degraded is reported.
+# ---------------------------------------------------------------------------
+
+_COPILOT_BASE_URL = "https://api.githubcopilot.com"
+_COPILOT_HEADERS = {
+    "X-GitHub-Api-Version": "2023-07-07",
+    "OpenAI-Beta": "messages=v1",
+    "editor-version": "opencode/1.0",
+    "editor-plugin-version": "opencode/1.0",
+    "User-Agent": "opencode/1.0",
+}
+
+# Dimension of the embedding vectors produced by the active embedding model
+# (text-embedding-3-small via GitHub Copilot). Shared with vector_store so the
+# DB vector column, the real client, and the deterministic fallback all agree.
+EMBEDDING_MODEL_DIM = 1536
+
+
+def _copilot_token() -> str | None:
+    """Return a GitHub Copilot OAuth token if opencode has one saved."""
+    # Explicit opt-out: set SUPERDOCS_DISABLE_COPILOT=1 to run without the free
+    # GitHub Copilot backend (e.g. hermetic tests that must not touch network).
+    if os.getenv("SUPERDOCS_DISABLE_COPILOT"):
+        return None
+
+    auth_path = os.path.join(
+        os.path.expanduser("~"),
+        ".local",
+        "share",
+        "opencode",
+        "auth.json",
+    )
+    try:
+        with open(auth_path, "r", encoding="utf-8") as fh:
+            auth = json.load(fh)
+        copilot = auth.get("github-copilot") or {}
+        access = copilot.get("access") or copilot.get("token")
+        if isinstance(access, str) and access:
+            return access
+    except (OSError, ValueError):
+        return None
+    return None
+
+
+def _provider_config() -> tuple[str, str, bool, str]:
+    """Resolve (api_key, base_url, use_copilot_headers, model)."""
+    env_model = os.getenv("OPENAI_MODEL", "")
+    copilot = _copilot_token()
+
+    # Only treat a setting as configured when it is a real, non-empty string.
+    # Guards against runtime mocking (MagicMock) and None/non-string values.
+    def _real(value: Any) -> str:
+        return value if isinstance(value, str) and value else ""
+
+    llm_base = _real(settings.llm_base_url)
+    llm_key = _real(settings.llm_api_key)
+    openai_key = _real(settings.openai_api_key)
+    base = llm_base
+
+    # 1) Explicit Copilot endpoint (LLM_BASE_URL points at Copilot).
+    if "githubcopilot" in base or "models.github" in base:
+        key = llm_key or copilot or ""
+        if key:
+            return key, base, True, env_model or "gpt-4o"
+
+    # 2) A saved Copilot token — free, reuses opencode's auth. Preferred over
+    #    a paid key when no paid/custom key is configured (e.g. key exhausted).
+    if copilot and not llm_key and not openai_key:
+        return copilot, _COPILOT_BASE_URL, True, env_model or "gpt-4o"
+
+    # 3) Custom OpenAI-compatible endpoint.
+    if llm_key:
+        return (
+            llm_key,
+            base or "https://api.openai.com/v1",
+            False,
+            env_model or "gpt-4o-mini",
+        )
+
+    # 4) Paid OpenAI.
+    if openai_key:
+        return (
+            openai_key,
+            "https://api.openai.com/v1",
+            False,
+            env_model or "gpt-4o-mini",
+        )
+
+    return "", "", False, env_model or "gpt-4o-mini"
+
+
+def _is_retryable_llm_error(exception: BaseException) -> bool:
+    """
+    Determine whether an LLM provider error is retryable.
+
+    Permanent failures (insufficient quota, auth errors, invalid key)
+    are NOT retried — they fail immediately so the system can fall back
+    to deterministic heuristics without wasting time.
+
+    Transient failures (rate limits, server errors, network issues)
+    ARE retried with backoff.
+    """
+    from openai import APIStatusError, AuthenticationError, RateLimitError
+
+    if isinstance(exception, AuthenticationError):
+        return False
+
+    if isinstance(exception, RateLimitError):
+        msg = str(exception).lower()
+        body = getattr(exception, "body", None)
+        body_str = str(body).lower() if body else ""
+        # insufficient_quota is permanent — do not retry
+        if "insufficient_quota" in msg or "insufficient_quota" in body_str:
+            return False
+        return True  # transient rate limit — retry
+
+    if isinstance(exception, APIStatusError):
+        status = getattr(exception.response, "status_code", 0)
+        # 4xx client errors (except 429 handled above) are permanent
+        if 400 <= status < 500:
+            return False
+        # 5xx server errors are transient
+        return True
+
+    # Network errors, timeouts, connection errors — retry
+    return True
 
 
 @dataclass
@@ -78,14 +214,20 @@ class _OpenAIClient:
     """Thin wrapper around the OpenAI client for chat completions."""
 
     def __init__(self) -> None:
-        if not settings.openai_api_key:
-            raise RuntimeError("OpenAI API key is not configured")
+        api_key, base_url, use_copilot, model = _provider_config()
+        if not api_key:
+            raise RuntimeError("No LLM API key is configured")
 
         # Import here so the module can be imported without openai installed
         from openai import OpenAI
 
-        self._client = OpenAI(api_key=settings.openai_api_key)
-        self._model = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+        headers = dict(_COPILOT_HEADERS) if use_copilot else None
+        self._client = OpenAI(
+            api_key=api_key,
+            base_url=base_url,
+            default_headers=headers,
+        )
+        self._model = model
 
     @property
     def model(self) -> str:
@@ -94,7 +236,7 @@ class _OpenAIClient:
     @retry(
         stop=stop_after_attempt(3),
         wait=wait_exponential(multiplier=1, min=2, max=10),
-        retry=retry_if_exception_type(Exception),
+        retry=retry_if_exception(_is_retryable_llm_error),
         reraise=True,
     )
     def chat(
@@ -135,7 +277,7 @@ class _OpenAIClient:
     @retry(
         stop=stop_after_attempt(3),
         wait=wait_exponential(multiplier=1, min=2, max=10),
-        retry=retry_if_exception_type(Exception),
+        retry=retry_if_exception(_is_retryable_llm_error),
         reraise=True,
     )
     def embed(self, texts: list[str]) -> list[list[float]]:
@@ -205,11 +347,13 @@ class _DeterministicClient:
             # This is not semantically meaningful but is deterministic
             # and allows vector search to function without an API key.
             tokens = text.lower().split()
-            vector = [0.0] * 384  # Match text-embedding-3-small dimension
+            # Match the real embedding model's dimension (EMBEDDING_MODEL_DIM)
+            # so fallback embeddings fit the same DB vector column.
+            vector = [0.0] * EMBEDDING_MODEL_DIM
 
             for token in tokens:
                 h = hashlib.sha256(token.encode()).digest()
-                for i in range(384):
+                for i in range(EMBEDDING_MODEL_DIM):
                     byte_idx = i // 8
                     bit_idx = i % 8
                     if byte_idx < len(h):
@@ -343,17 +487,30 @@ def get_llm_client() -> _OpenAIClient | _DeterministicClient:
     """
     Return an LLM client.
 
-    Uses OpenAI when OPENAI_API_KEY is set; otherwise returns a
-    deterministic fallback that requires no API key.
+    Uses OpenAI when OPENAI_API_KEY is set, a custom OpenAI-compatible
+    endpoint when LLM_API_KEY is set, or GitHub Copilot (via the token
+    opencode already stores) as a free fallback. Otherwise returns a
+    deterministic client that requires no API key.
     """
-    if settings.openai_api_key:
-        logger.info("Using OpenAI LLM backend (model: %s)", settings.openai_api_key[:8] + "...")
+    if is_llm_available():
+        _, _, use_copilot, model = _provider_config()
+        if use_copilot:
+            source = "GitHub Copilot (via opencode token)"
+        elif settings.llm_api_key:
+            source = f"custom endpoint ({settings.llm_base_url or 'https://api.openai.com/v1'})"
+        else:
+            source = "OpenAI"
+        logger.info("Using LLM backend (%s, model: %s)", source, model)
         return _OpenAIClient()
 
-    logger.info("No OpenAI API key configured; using deterministic fallback")
+    logger.info("No LLM backend configured; using deterministic fallback")
     return _DeterministicClient()
 
 
 def is_llm_available() -> bool:
     """Check whether a real LLM backend is configured."""
-    return bool(settings.openai_api_key)
+    return (
+        bool(settings.openai_api_key)
+        or bool(settings.llm_api_key)
+        or bool(_copilot_token())
+    )

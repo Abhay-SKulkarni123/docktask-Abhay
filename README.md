@@ -1,202 +1,122 @@
-# SuperDocs — Agentic Document Intelligence Platform
+# SuperDocs
 
-An agentic system that owns a pile of related documents end to end: it
-understands them, examines them against rules you define, and stays alive as
-new documents arrive. Every claim in its output traces to the exact place in
-the sources it came from. A human gates every commit; a machine can drive
-the whole flow.
+**Agentic Document Intelligence** — a web platform + machine-interface (MCP)
+that owns a pile of *related* documents end to end. It understands them,
+examines them against the rules you define, and stays alive as new documents
+arrive. Every claim in its output traces to the exact place in its sources, and
+a human gates every commit.
 
-Built for the SuperDocs engineering assessment (Task 1), with two builds on
-the SuperDocs API (Task 2).
+Built for the **SuperDocs Engineering Assessment** (Task 1) with two builds on
+the SuperDocs API (Task 2) and five extra features from the open task list.
 
-See [PROGRESS.md](PROGRESS.md) for every assumption and design decision,
-and [USE_CASES.md](USE_CASES.md) for where this sells.
+---
 
-## Tech Stack
+## The idea in one line
 
-- Python 3.10
-- FastAPI
-- React
-- Vite
-- PostgreSQL 16
-- Docker Compose
-- pytest
-- ESLint
+Upload a pile of related documents ➜ the system extracts, analyzes, and
+produces an **evidence-grounded deliverable** ➜ you review and approve it,
+claim-by-claim.
 
-## Architecture
+Key properties:
 
-```text
-Upload ──► Extract ──► Analyze (LLM) ──► Evidence ──► Deliverable
-                │             │                            ▲
-                │             └── Vector index              │
-                ▼                                          │
-        Checkpoints (resume)                    Rules ──► Findings ──► Human gate
-                                                        │
-                                          File watcher ─┘ (incremental updates)
+- **Visible, resumable stages** — `INGEST → EXTRACT → ANALYZE → REVIEW →
+  COMPLETE`, persisted and queryable at every step. Kill a run mid-flight;
+  restart picks up where it left off.
+- **Human gate** — runs pause for review. Approve/reject is an explicit API
+  call and an MCP tool; rejecting one finding never discards the rest.
+- **Grounded output** — every claim links to evidence records with offsets
+  into the source text. Unlocatable excerpts store `NULL` offsets rather than
+  fabricating a location.
+- **Graceful degradation** — works with or without an LLM key (see below).
+- **Cost visibility** — per-stage timing, model, token counts, and estimated
+  cost on every run.
 
-MCP server: the same flow, driven by a program.
-```
+---
 
-**Key properties**
+## The three apps in this repo
 
-- **Visible stages:** run state (`INGEST → EXTRACT → ANALYZE → REVIEW →
-  COMPLETE`) is persisted and queryable at every step.
-- **Resumable:** each document is checkpointed after extraction and after
-  analysis. Kill the process mid-run; restart picks up where it left off.
-- **Human gate:** runs pause in `REVIEW`; approve/reject is an explicit API
-  operation (and an MCP tool). Rejecting one finding does not discard the rest.
-- **Grounded output:** deliverables link every claim to evidence records with
-  character offsets into the source text. Unlocatable excerpts store NULL
-  offsets rather than fabricated locations.
-- **Graceful degradation:** no OpenAI key → deterministic analysis fallback;
-  no pgvector → keyword-overlap search; no watchdog → polling file watcher.
-- **Cost visibility:** per-stage timings, model name, token counts, and
-  estimated cost are recorded on every run.
-
-### LLM configuration
-
-The system works with or without an API key:
-
-| `OPENAI_API_KEY` | Behavior |
+| Directory | What it is |
 |---|---|
-| set | GPT-backed analysis, semantic embeddings, LLM-structured deliverables |
-| empty | Deterministic heuristics (real summaries/claims, hash embeddings) |
+| `backend/` | FastAPI + SQLAlchemy + pgvector service, MCP servers, agent skills |
+| `frontend/` | The **product** React (Vite) app |
+| `superdocs-portfolio/` | The separate **case-study portfolio** (Next.js) |
 
-Tests force the key to empty, so the full suite runs without spending money.
+---
 
-## Project Structure
+## Tech stack
 
-```text
-SuperDocs/
-├── backend/
-│   ├── app/
-│   └── tests/
-├── frontend/
-├── docker-compose.yml
-├── requirements.txt
-├── .env.example
-├── .gitignore
-└── README.md
-```
+`Python 3.10 · FastAPI · SQLAlchemy · pgvector · LangGraph · MCP (Model Context
+Protocol) · React 19 · Vite · PostgreSQL 16 (pgvector) · Docker Compose · pytest`
 
-## Getting Started
+**LLM backends** are resolved in precedence order:
 
-### Prerequisites
+1. A GitHub Copilot token reused from `opencode` — **free**.
+2. Any OpenAI-compatible endpoint via `LLM_API_KEY` / `LLM_BASE_URL`.
+3. Paid OpenAI via `OPENAI_API_KEY`.
 
-- Python 3.10+
-- Node.js
-- npm
-- Docker Desktop
-- Git
+**No key?** The system runs on honest deterministic fallbacks (real summaries,
+keyword evidence, hash embeddings) — and tests always run this way, so the
+suite never spends money.
 
-### Install Dependencies
+---
 
-Create and activate the Python virtual environment:
+## Quickstart
+
+Prerequisites: Python 3.10+, Node.js 18+, Docker Desktop.
 
 ```bash
+# 1. Backend dependencies
 python -m venv .venv
-source .venv/Scripts/activate
-```
-
-Install backend dependencies:
-
-```bash
+source .venv/Scripts/activate      # Windows (Git Bash)
 pip install -r requirements.txt
-```
 
-Install frontend dependencies:
-
-```bash
-cd frontend
-npm install
-cd ..
-```
-
-### Environment
-
-Create the local environment file:
-
-```bash
-cp .env.example .env
-```
-
-The local database connection is configured through `DATABASE_URL`.
-
-### Database
-
-Start PostgreSQL:
-
-```bash
+# 2. Database (PostgreSQL + pgvector)
 docker compose up -d
+docker exec superdocs-postgres pg_isready -U superdocs -d superdocs   # -> accepting connections
+
+# 3. Migrations + environment
+alembic upgrade head
+cp .env.example .env               # then fill in keys you have (see .env.example)
+
+# 4. Backend (terminal 1)
+uvicorn backend.app.main:app --reload     # http://127.0.0.1:8000/docs
+
+# 5. Frontend (terminal 2)
+cd frontend && npm install && npm run dev # http://localhost:5173
 ```
-
-Check the database container:
-
-```bash
-docker compose ps
-```
-
-Verify PostgreSQL is accepting connections:
-
-```bash
-docker exec superdocs-postgres pg_isready -U superdocs -d superdocs
-```
-
-PostgreSQL runs on port `5432` inside the container and is exposed on port `5433` on the host.
-
-### Run the Backend
-
-Start the FastAPI development server:
-
-```bash
-uvicorn backend.app.main:app --reload
-```
-
-API:
-
-`http://127.0.0.1:8000`
-
-Swagger documentation:
-
-`http://127.0.0.1:8000/docs`
-
-OpenAPI specification:
-
-`http://127.0.0.1:8000/openapi.json`
 
 Health check:
 
-`http://127.0.0.1:8000/health`
-
-### Run the Frontend
-
-From the project root:
-
 ```bash
-cd frontend
-npm run dev
+curl http://127.0.0.1:8000/health
+# {"status":"ok","database":"connected"}
 ```
 
-Frontend:
+> PostgreSQL must be the `pgvector/pgvector:pg16` image (already pinned in
+> `docker-compose.yml`) — a stock `postgres` image fails with
+> "type vector does not exist". See `docs/FRICTION_LOG.md` entry 3.
 
-`http://localhost:5173`
+---
 
 ## Testing
 
-Run the backend test suite from the project root (PostgreSQL must be up):
+PostgreSQL must be up. From the repo root:
 
 ```bash
-pytest
+pytest -q
+# frontend
+cd frontend && npm run lint && npm run build
 ```
 
-Tests always run without live API keys — `conftest.py` scrubs
-`OPENAI_API_KEY` / `SUPERDOCS_API_KEY` before any backend import, so the
-deterministic fallbacks are exercised and nothing is billed.
+Tests scrub `OPENAI_API_KEY` / `SUPERDOCS_API_KEY` (in `conftest.py`) so they
+exercise deterministic fallbacks and never bill anything.
 
-## MCP Server (machine interface)
+---
 
-The whole flow — including the human gate — is drivable by a program over
-MCP (stdio). Configure it in Claude Code / Cursor:
+## Machine interface (MCP)
+
+The whole flow — including the human gate — is drivable by a program over MCP.
+Configure one of these servers in Claude Code / Cursor / opencode:
 
 ```json
 {
@@ -209,77 +129,69 @@ MCP (stdio). Configure it in Claude Code / Cursor:
 }
 ```
 
-Tools: `create_run`, `upload_document`, `process_run`, `approve_run`,
-`reject_run`, `list_findings`, `resolve_finding`, `generate_deliverable`,
-`get_deliverable`, `search_documents`, `get_run`, `list_rules`,
-`create_rule`, `evaluate_rules`.
+**Available MCP servers:**
 
-A second MCP server ships as a standalone agent skill:
-`python -m backend.app.agent_skills.report_writer` exposes `write_report`,
-which turns raw research text into a structured, exportable report.
-
-## Core API Endpoints
-
-| Method | Path | Purpose |
+| Server | Command | Tools |
 |---|---|---|
-| POST | `/runs` | Create a run |
-| GET | `/runs/{id}` | Run status incl. stage + cost |
-| POST | `/runs/{id}/process` | Extract → analyze → evidence → deliverable |
-| POST | `/runs/{id}/approve` | Human gate: approve |
-| POST | `/runs/{id}/reject` | Human gate: reject |
-| GET/POST | `/runs/{id}/conflicts` | List / detect cross-document conflicts |
-| GET/POST | `/runs/{id}/deliverable` | Grounded report with evidence links |
-| POST | `/runs/{id}/search` | Semantic search within a run |
-| POST | `/runs/{id}/watch` | Watch a directory; new files update incrementally |
-| POST | `/documents` | Upload documents into a run |
-| CRUD | `/rules`, `/findings` | Rule sets and findings resolution |
+| Core platform | `python -m backend.app.mcp_server` | `create_run`, `upload_document`, `process_run`, `approve_run`, `reject_run`, `list_findings`, `resolve_finding`, `generate_deliverable`, `search_documents`, rules |
+| Report writer | `python -m backend.app.agent_skills.report_writer` | `write_report`, `write_report_with_template` |
+| Doc maintainer | `python -m backend.app.agent_skills.doc_maintainer` | `maintain_document`, `report_maintenance` |
 
-Interactive docs: `http://127.0.0.1:8000/docs`
+---
 
-## Builds on SuperDocs (Task 2)
+## What was built ON SuperDocs (the API contract)
 
-1. **SOP-revision training packet generator**
-   (`backend/app/services/sop_training_packet.py`) — diffs SOP revisions,
-   generates role-specific delta-only handouts, quizzes, and attestation
-   forms; exports via the SuperDocs API as PDF per role.
-2. **Agent "report writer" skill**
-   (`backend/app/agent_skills/report_writer.py`) — MCP skill that turns any
-   agent's research output into a structured, exportable SuperDocs document.
+Everything below implements the SuperDocs four-call contract
+(`upload → chat → approve → export`) through
+`backend/app/services/superdocs_client.py`.
 
-## Frontend Build
+| Build | Path |
+|---|---|
+| SOP-revision training packets (Task 2) | `backend/app/services/sop_training_packet.py` |
+| Agent report-writer MCP skill (Task 2) | `backend/app/agent_skills/report_writer.py` |
+| **Coding-agent doc-maintenance skill (F1)** | `backend/app/agent_skills/doc_maintainer.py` |
+| **Legal template pack (F2)** | `backend/app/template_packs/legal/` |
+| **Developer guide + friction log (F3)** | `docs/DEVELOPER_GUIDE.md`, `docs/FRICTION_LOG.md` |
+| **Integration postmortem (F4)** | `docs/INTEGRATION_POSTMORTEM.md` |
+| **Bounded-run honest report (F5)** | `backend/app/services/bounded_run.py` |
 
-Create a production build:
+The F1–F5 features come from the open task list — see
+`docs/FRICTION_LOG.md` for how each stayed "build ON SuperDocs, never a copy".
 
-```bash
-cd frontend
-npm run build
+---
+
+## Project structure
+
+```text
+SuperDocs/
+├── backend/
+│   ├── app/
+│   │   ├── api/            # FastAPI routers
+│   │   ├── agents/         # LangGraph document workflow
+│   │   ├── agent_skills/   # MCP agent skills (report_writer, doc_maintainer)
+│   │   ├── template_packs/ # Legal template pack
+│   │   ├── services/       # extraction, orchestrator, vectors, SuperDocs client
+│   │   │   └── bounded_run.py
+│   │   ├── models/ schemas/ core/ db/
+│   │   ├── main.py         # FastAPI app
+│   │   └── mcp_server.py   # MCP stdio server
+│   └── tests/
+├── frontend/               # product React app
+├── superdocs-portfolio/    # case-study portfolio (Next.js)
+├── docs/                   # developer guide, friction log, postmortem
+├── alembic/                # migrations
+├── docker-compose.yml
+├── requirements.txt
+└── .env.example
 ```
 
-## Environment Variables
+---
 
-The `.env` file is used for local configuration.
+## Deployment
 
-Example:
+Full, step-by-step deploy instructions (Render, Vercel, Docker, secrets)
+live in **[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)**.
 
-```env
-APP_ENV=development
-DATABASE_URL=postgresql://superdocs:superdocs_dev@localhost:5433/superdocs
-OPENAI_API_KEY=
-SUPERDOCS_API_KEY=
-```
+## License / status
 
-`.env` is ignored by Git and should never be committed.
-
-## Declared Input Set
-
-Accepted formats: `.txt`, `.md`, `.pdf`, `.docx`, `.html`, `.csv`, `.json`.
-Domain: any corpus of *related* documents that describe one reality
-(contracts + amendments, plans + status reports, loan files). A second run
-means different documents inside this declared set.
-
-## Development Notes
-
-- Assumptions and design decisions are logged in [PROGRESS.md](PROGRESS.md).
-- The migration chain should render linearly via `alembic history`; verify
-  after pulling if migrations were reordered.
-- Never commit `.env`; keys are read from environment only and never logged.
+Assessment deliverable. Internal use — not for commercial redistribution.
