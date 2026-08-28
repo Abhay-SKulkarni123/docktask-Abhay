@@ -166,6 +166,28 @@ This policy (TRV-2026-01) becomes effective on August 1, 2026. [EVIDENCE:1]
         assert sanitize_llm_report(None) == ""
         assert sanitize_llm_report("") == ""
 
+    def test_trailing_reasoning_tag_and_meta_line_removed(self) -> None:
+        """A trailing ' response' tag and 'Final Output Generation:' line are dropped."""
+        raw = (
+            "# Employee Travel Policy Analysis Report\n"
+            "## Executive Summary\n"
+            "Overview. [EVIDENCE:1]\n\n"
+            "## Findings\n"
+            "1. Policy ownership. [EVIDENCE:1]\n\n"
+            "## Evidence Register\n"
+            "[EVIDENCE:1] Source: policy.txt\n"
+            "Content: TRV-2026-01.\n"
+            "Final Output Generation: (Proceed to generate exactly the text above).\n"
+            " response\n"
+        )
+        out = sanitize_llm_report(raw)
+        assert " response" not in out
+        assert "Final Output Generation" not in out
+        # The report and evidence register survive.
+        assert "# Employee Travel Policy Analysis Report" in out
+        assert "[EVIDENCE:1] Source: policy.txt" in out
+        assert out.rstrip().endswith("Content: TRV-2026-01.")
+
 
 class TestDeliverableUsesSanitizer:
     def test_llm_deliverable_sanitizes_output(self, monkeypatch) -> None:

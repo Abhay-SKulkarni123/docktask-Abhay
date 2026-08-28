@@ -712,6 +712,7 @@ _META_HEADING_RE = re.compile(
     r"|self[- ]correction(?:\s*/\s*verification)?"
     r"|output generation"
     r"|final\s*checks?"
+    r"|final\s+output\s+generation"
     r"|ready"
     r")$",
     re.IGNORECASE,
@@ -858,10 +859,24 @@ def _repair_markdown_tables(text: str) -> str:
 
 
 def _remove_meta_headings(text: str) -> str:
-    """Drop exact meta-process heading lines that appear anywhere in the text."""
+    """Drop exact meta-process heading AND instruction lines that appear anywhere."""
+    _META_PARA_RE = re.compile(
+        r"^(?:final\s+output\s+generation|output\s+generation|final\s+checks?|"
+        r"ready|self[- ]correction|deconstruct\s+requirements|"
+        r"analyze\s+user\s+input)[\s:,.;-]",
+        re.IGNORECASE,
+    )
     lines = []
     for ln in text.split("\n"):
+        stripped = ln.strip()
+        if not stripped:
+            lines.append(ln)
+            continue
         if _meta_heading_text(ln) is not None:
+            continue
+        # Drop meta-instruction paragraphs such as
+        # "Final Output Generation: (Proceed to generate exactly the text above)."
+        if _META_PARA_RE.match(stripped):
             continue
         lines.append(ln)
     return "\n".join(lines)

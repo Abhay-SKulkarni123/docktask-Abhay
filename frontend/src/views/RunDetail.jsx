@@ -1122,16 +1122,23 @@ function DeliverableTab({
 // text nodes, so no raw HTML is injected.
 // ---------------------------------------------------------------------------
 // Frontend safety net for report content. Strips model reasoning/drafting
-// scaffolding (e.g. a leading " thinking ... response" block) that some
-// providers prepend, so the deliverable and its copied text are clean even
-// if the backend has not yet regenerated the stored content. Only content
-// that precedes the real report heading is removed; the report itself is
-// preserved verbatim.
+// scaffolding that some providers leave in the deliverable, so the displayed
+// and copied report is clean even if the backend has not yet regenerated the
+// stored content:
+//   - a leading " thinking ... response" reasoning block (everything before
+//     the real report heading),
+//   - stray reasoning-tag lines (lone " response", "<thinking>", etc.),
+//   - trailing/embedded meta-process lines such as
+//     "Final Output Generation: ...", "Final check", "Ready",
+//     "Self-Correction", "Deconstruct Requirements".
+// The actual report body is preserved verbatim.
+const META_PROCESS_RE = /^[#>\s]*(final\s+output\s+generation|final\s+checks?|ready|self[\s-]correction|verification|output\s+generation|draft[\s-]?section|deconstruct\s+requirements|analyze\s+user\s+input)[\s:,.;-].*$/i;
+const REASONING_TAG_RE = /^\s*(?:<\/?(?:thinking|reasoning|scratchpad)>|\u003cthinking\u003e|<\/thinking>)?\s*(thinking|reasoning|scratchpad|draft|response)\s*:?\s*$/i;
+
 function stripReasoningBlock(text) {
   const lines = String(text || "").split("\n");
-  // Find the first real report heading (# ...). Everything before it that
-  // looks like the reasoning preamble (" thinking"/"<thinking>" ... a closing
-  // " response"/"</thinking>" or meta text) is dropped.
+  // Drop anything before the first real report heading (leading reasoning,
+  // "Here's a thinking process", meta preamble).
   let firstRealHeading = -1;
   for (let i = 0; i < lines.length; i += 1) {
     if (/^#{1,6}\s+/.test(lines[i].trim())) {
@@ -1139,9 +1146,19 @@ function stripReasoningBlock(text) {
       break;
     }
   }
-  if (firstRealHeading <= 0) return text;
-  const keep = lines.slice(firstRealHeading);
-  return keep.join("\n").trim();
+  const from = firstRealHeading > 0 ? firstRealHeading : 0;
+  const keep = lines.slice(from);
+
+  // Remove stray reasoning-tag lines and meta-process lines anywhere in the
+  // report body, then trim trailing blank lines.
+  const clean = keep.filter((ln) => {
+    const t = ln.trim();
+    if (!t) return true;
+    if (REASONING_TAG_RE.test(t)) return false;
+    if (META_PROCESS_RE.test(ln) || META_PROCESS_RE.test(t)) return false;
+    return true;
+  });
+  return clean.join("\n").trim();
 }
 
 export function MarkdownBlock({ text }) {
