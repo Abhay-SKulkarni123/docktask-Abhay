@@ -159,7 +159,7 @@ const PRINCIPLES = [
 
 const PROOF = [
   { num: "01", label: "Task 1 · Agentic System", desc: "Agentic document intelligence: extraction, evidence grounding, rules, human gate. Open the deployed app to run a live analysis.", href: "https://docktask-abhay.vercel.app/", source: "https://github.com/Abhay-SKulkarni123/SuperDocs", external: true, sub: "Open the live app" },
-  { num: "02", label: "Task 2 · Builds on SuperDocs", desc: "SOP training packet generator + report-writer skill. Run both live against the deployed API.", href: "/task2", external: false, sub: "Open the live demo", source: "https://github.com/Abhay-SKulkarni123/SuperDocs/tree/main/backend" },
+  { num: "02", label: "Task 2 · Builds on SuperDocs", desc: "SOP training packet generator + report-writer skill. Run both live against the deployed API.", href: "/task2", external: false, newTab: true, sub: "Open the live demo", source: "https://github.com/Abhay-SKulkarni123/SuperDocs/tree/main/backend" },
   { num: "03", label: "Task 3 · Use Cases", desc: "Ten real-world use cases with named buyer companies, grounded in the system.", href: "/use-cases", external: false, sub: "Open the write-up" },
   { num: "04", label: "Task 4 · Submission", desc: "One-page write-up, architecture, and submission deliverables.", href: "https://github.com/Abhay-SKulkarni123/SuperDocs", external: true, sub: "Open the repo" },
 ];
@@ -645,8 +645,8 @@ export default function Home() {
             >
               <a
                 href={item.href}
-                target={item.external ? "_blank" : undefined}
-                rel={item.external ? "noopener noreferrer" : undefined}
+                target={item.external || item.newTab ? "_blank" : undefined}
+                rel={item.external || item.newTab ? "noopener noreferrer" : undefined}
                 className="flex flex-1 flex-col"
               >
                 <div className="flex items-center justify-between">
