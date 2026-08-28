@@ -1,5 +1,3 @@
-import Link from "next/link";
-
 const PROBLEM = [
   "Organizations run on piles of documents that describe the same reality and never quite agree. Vendor contracts have amendments that supersede pricing. Loan files have KYC forms that contradict sanction letters. Clinical protocols drift from site-level approvals. The pile never stops growing, and the disagreements are where the risk lives.",
   "I built a system that finds those disagreements, surfaces them as conflicts, and never silently resolves them. When new documents arrive it produces focused updates, not full re-runs, and can prove that untouched sections stayed exactly as they were.",
@@ -82,24 +80,6 @@ function H2({ children }: { children: React.ReactNode }) {
 export default function WriteupPage() {
   return (
     <div className="min-h-full bg-background">
-      {/* Header */}
-      <header className="border-b border-border bg-surface">
-        <div className="mx-auto flex max-w-3xl items-center justify-between px-6 py-5">
-          <Link href="/" className="flex items-center gap-2.5 text-ink">
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent text-xs font-bold text-white">
-              S
-            </span>
-            <span className="text-sm font-semibold tracking-tight">SuperDocs</span>
-          </Link>
-          <Link
-            href="/"
-            className="text-xs font-medium text-muted transition-colors hover:text-ink"
-          >
-            ← Back to portfolio
-          </Link>
-        </div>
-      </header>
-
       {/* Document */}
       <main className="mx-auto max-w-3xl px-6 py-12 sm:py-16">
         <div className="mb-4 text-xs font-semibold uppercase tracking-widest text-accent">

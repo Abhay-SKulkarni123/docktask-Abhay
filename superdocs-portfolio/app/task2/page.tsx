@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useMemo, useState } from "react";
 
 const BACKEND = "https://superdocs-backend-ihun.onrender.com";
@@ -187,23 +186,6 @@ export default function Task2Page() {
 
   return (
     <div className="min-h-full bg-background">
-      <header className="border-b border-border bg-surface">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-5">
-          <Link href="/" className="flex items-center gap-2.5 text-ink">
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent text-xs font-bold text-white">
-              S
-            </span>
-            <span className="text-sm font-semibold tracking-tight">SuperDocs</span>
-          </Link>
-          <Link
-            href="/"
-            className="text-xs font-medium text-muted transition-colors hover:text-ink"
-          >
-            ← Back to portfolio
-          </Link>
-        </div>
-      </header>
-
       <main className="mx-auto max-w-6xl px-6 py-12">
         <div className="mb-4 text-xs font-semibold uppercase tracking-widest text-accent">
           Task 2 · Two Builds on SuperDocs · Live Demo

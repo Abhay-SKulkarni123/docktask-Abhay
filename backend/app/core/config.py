@@ -23,8 +23,12 @@ class Settings(BaseSettings):
     supervisor_api_key: str = ""
 
     # Comma-separated list of allowed CORS origins (for the API + the
-    # frontend host). Defaults to the local dev pair.
-    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    # frontend host). Defaults to the local dev pairs: the Task 1 Vite
+    # frontend (5173) and the Next.js portfolio dev server (3000).
+    cors_origins: str = (
+        "http://localhost:5173,http://127.0.0.1:5173,"
+        "http://localhost:3000,http://127.0.0.1:3000"
+    )
 
     # Generic OpenAI-compatible provider for CHAT/analysis (LM Studio, Groq,
     # OpenRouter, etc.). Used when openai_api_key is empty. llm_base_url

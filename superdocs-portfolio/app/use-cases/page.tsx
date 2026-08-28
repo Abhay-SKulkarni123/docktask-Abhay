@@ -1,5 +1,3 @@
-import Link from "next/link";
-
 const CASES = [
   {
     n: 1,
@@ -86,31 +84,17 @@ const CASES = [
 export default function UseCasesPage() {
   return (
     <div className="min-h-full">
-      <header className="relative overflow-hidden border-b border-white/60 bg-white/40 py-14 backdrop-blur-md">
-        <div className="mx-auto max-w-5xl px-6">
-          <Link
-            href="/"
-            className="mb-5 inline-flex items-center gap-1.5 text-xs font-medium text-muted transition-colors hover:text-ink"
-          >
-            <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M10 4L4 10M4 4l6 6" />
-            </svg>
-            Back to portfolio
-          </Link>
-          <div className="mb-2 text-xs font-semibold uppercase tracking-widest text-accent">
-            Task 3 · Use Cases
-          </div>
-          <h1 className="text-3xl font-bold tracking-tight text-ink sm:text-4xl">
-            Where SuperDocs sells
-          </h1>
-          <p className="mt-3 max-w-2xl text-base leading-relaxed text-muted">
-            Ten real-world use cases, each with named buyer companies. No one
-            was contacted; this is market thinking, not outreach.
-          </p>
+      <main className="mx-auto max-w-5xl px-6 pt-12 pb-12">
+        <div className="mb-4 text-xs font-semibold uppercase tracking-widest text-accent">
+          Task 3 · Use Cases
         </div>
-      </header>
-
-      <main className="mx-auto max-w-5xl px-6 py-12">
+        <h1 className="text-3xl font-bold tracking-tight text-ink sm:text-4xl">
+          Where SuperDocs sells
+        </h1>
+        <p className="mt-3 max-w-2xl text-base leading-relaxed text-muted">
+          Ten real-world use cases, each with named buyer companies. No one
+          was contacted; this is market thinking, not outreach.
+        </p>
         <div className="grid gap-4 lg:grid-cols-2">
           {CASES.map((c) => (
             <article
