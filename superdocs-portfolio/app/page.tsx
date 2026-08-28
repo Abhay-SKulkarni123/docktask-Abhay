@@ -1,12 +1,5 @@
 import Badge from "@/components/ui/Badge";
 
-const METRICS = [
-  { value: "155", label: "Tests passing", sub: "keyless, regressions" },
-  { value: "25", label: "API routes", sub: "OpenAPI verified" },
-  { value: "14", label: "MCP tools", sub: "stdio transport" },
-  { value: "5/5", label: "Floor behaviors", sub: "each with a test" },
-];
-
 /* ------------------------------------------------------------------ */
 /* BUILD CARDS - each task as a case study                            */
 /* ------------------------------------------------------------------ */
@@ -158,10 +151,10 @@ const PRINCIPLES = [
 ];
 
 const PROOF = [
-  { num: "01", label: "Task 1 · Agentic System", desc: "Agentic document intelligence: extraction, evidence grounding, rules, human gate. Open the deployed app to run a live analysis.", href: "https://docktask-abhay.vercel.app/", source: "https://github.com/Abhay-SKulkarni123/SuperDocs", external: true, sub: "Open the live app" },
-  { num: "02", label: "Task 2 · Builds on SuperDocs", desc: "SOP training packet generator + report-writer skill. Run both live against the deployed API.", href: "/task2", external: false, newTab: true, sub: "Open the live demo", source: "https://github.com/Abhay-SKulkarni123/SuperDocs/tree/main/backend" },
+  { num: "01", label: "Task 1 · Agentic System", desc: "Agentic document intelligence: extraction, evidence grounding, rules, human gate. Open the deployed app to run a live analysis.", href: "https://docktask-abhay.vercel.app/", external: true, sub: "Open the live app" },
+  { num: "02", label: "Task 2 · Builds on SuperDocs", desc: "SOP training packet generator + report-writer skill. Run both live against the deployed API.", href: "/task2", external: false, newTab: true, sub: "Open the live demo" },
   { num: "03", label: "Task 3 · Use Cases", desc: "Ten real-world use cases with named buyer companies, grounded in the system.", href: "/use-cases", external: false, sub: "Open the write-up" },
-  { num: "04", label: "Task 4 · Submission", desc: "One-page write-up, architecture, and submission deliverables.", href: "https://github.com/Abhay-SKulkarni123/SuperDocs", external: true, sub: "Open the repo" },
+  { num: "04", label: "Task 4 · One-Page Write-up", desc: "The whole project in a single page: problem, all four tasks, engineering decisions, verification, and limitations.", href: "/writeup", external: false, sub: "Open the write-up" },
 ];
 
 /* ------------------------------------------------------------------ */
@@ -287,51 +280,6 @@ export default function Home() {
         </div>
       </section>
 
-      {/* ===================== METRICS ===================== */}
-      <section className="border-b border-white/60 bg-white/40 backdrop-blur-md">
-        <div className="mx-auto grid max-w-6xl grid-cols-2 gap-px px-6 py-8 sm:grid-cols-4">
-          {METRICS.map((m) => (
-            <div key={m.label} className="px-2 py-2">
-              <div className="bg-gradient-to-br from-ink to-accent-dark bg-clip-text text-3xl font-bold text-transparent">
-                {m.value}
-              </div>
-              <div className="mt-1 text-sm font-medium text-muted">{m.label}</div>
-              <div className="text-xs text-subtle">{m.sub}</div>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* ===================== ONE-PAGE WRITE-UP CARD ===================== */}
-      <Section id="writeup">
-        <div className="rounded-2xl border border-accent/20 bg-gradient-to-br from-accent-soft to-surface p-8 sm:p-10">
-          <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
-            <div className="max-w-xl">
-              <div className="text-xs font-semibold uppercase tracking-widest text-accent">
-                Task 4
-              </div>
-              <h2 className="mt-2 text-2xl font-bold tracking-tight text-ink sm:text-3xl">
-                The one-page write-up
-              </h2>
-              <p className="mt-3 leading-relaxed text-muted">
-                The whole project in a single page: the problem, all four
-                tasks, engineering decisions, verification, and limitations,
-                written to stand on its own.
-              </p>
-            </div>
-            <a
-              href="/writeup"
-              className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-ink px-5 py-3 text-sm font-medium text-white transition-colors hover:bg-ink/90"
-            >
-              Read the write-up
-              <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M7 3v8M3 7l4 4 4-4" />
-              </svg>
-            </a>
-          </div>
-        </div>
-      </Section>
-
       {/* ===================== BUILDS (case studies) ===================== */}
       <Section id="builds" className="border-t border-border">
         <SectionLabel>Selected Work</SectionLabel>
@@ -392,151 +340,6 @@ export default function Home() {
                 </div>
               </div>
             </div>
-          ))}
-        </div>
-      </Section>
-
-      {/* ===================== ARCHITECTURE AT A GLANCE ===================== */}
-      <Section id="architecture" className="border-t border-border">
-        <SectionLabel>Architecture</SectionLabel>
-        <SectionTitle>At a glance</SectionTitle>
-        <SectionDesc>
-          FastAPI core, PostgreSQL + pgvector retrieval, React review UI, and
-          an MCP server exposing the full flow, with a deterministic fallback
-          that works with zero keys.
-        </SectionDesc>
-
-        <div className="mt-10 overflow-hidden rounded-2xl border border-border bg-surface">
-          {/* Layer: Clients */}
-          <div className="border-b border-dashed border-border px-6 py-5">
-            <div className="text-[10px] font-semibold uppercase tracking-widest text-accent">
-              Clients
-            </div>
-            <div className="mt-3 flex flex-wrap gap-2">
-              {[
-                { name: "React Review UI", note: "8 tabs · stage stepper" },
-                { name: "MCP Client", note: "Claude Code · Cursor (stdio)" },
-                { name: "REST / OpenAPI", note: "25 routes" },
-              ].map((c) => (
-                <div key={c.name} className="flex-1 min-w-[160px] rounded-lg border border-accent/20 bg-accent-soft px-3 py-2.5">
-                  <div className="text-sm font-semibold text-ink">{c.name}</div>
-                  <div className="text-xs text-muted">{c.note}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Connector */}
-          <div className="flex justify-center py-1 text-subtle">
-            <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5">
-              <path d="M9 0v14M4 10l5 5 5-5" />
-            </svg>
-          </div>
-
-          {/* Layer: API + Orchestration */}
-          <div className="border-b border-dashed border-border px-6 py-5">
-            <div className="text-[10px] font-semibold uppercase tracking-widest text-accent">
-              API & Orchestration
-            </div>
-            <div className="mt-3 grid gap-2 sm:grid-cols-2">
-              {[
-                { name: "FastAPI Application", note: "CORS · health · logging" },
-                { name: "Run Orchestrator", note: "atomic claim · stage progression" },
-              ].map((c) => (
-                <div key={c.name} className="rounded-lg border border-border bg-surface-soft px-3 py-2.5">
-                  <div className="text-sm font-semibold text-ink">{c.name}</div>
-                  <div className="text-xs text-muted">{c.note}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Connector */}
-          <div className="flex justify-center py-1 text-subtle">
-            <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5">
-              <path d="M9 0v14M4 10l5 5 5-5" />
-            </svg>
-          </div>
-
-          {/* Layer: Services */}
-          <div className="border-b border-dashed border-border px-6 py-5">
-            <div className="text-[10px] font-semibold uppercase tracking-widest text-accent">
-              Services
-            </div>
-            <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-              {[
-                { name: "LLM Service", note: "OpenAI + deterministic fallback" },
-                { name: "Vector Store", note: "pgvector + keyword scoring" },
-                { name: "Evaluation", note: "rules → findings" },
-                { name: "MCP Server", note: "14 tools · stdio" },
-              ].map((c) => (
-                <div key={c.name} className="rounded-lg border border-border bg-surface px-3 py-2.5">
-                  <div className="text-sm font-semibold text-ink">{c.name}</div>
-                  <div className="text-xs text-muted">{c.note}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Layer: Cross-cutting */}
-          <div className="border-b border-dashed border-border px-6 py-5">
-            <div className="text-[10px] font-semibold uppercase tracking-widest text-accent">
-              Cross-cutting
-            </div>
-            <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-              {[
-                { name: "Per-document checkpoints", note: "resume after kill" },
-                { name: "File Watcher", note: "watchdog + polling fallback" },
-                { name: "Evidence tracing", note: "offsets → findings → deliverable" },
-                { name: "Cost & timing", note: "recorded per stage" },
-              ].map((c) => (
-                <div key={c.name} className="rounded-lg border border-dashed border-border bg-surface px-3 py-2.5">
-                  <div className="text-sm font-semibold text-ink">{c.name}</div>
-                  <div className="text-xs text-muted">{c.note}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Connector */}
-          <div className="flex justify-center py-1 text-subtle">
-            <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5">
-              <path d="M9 0v14M4 10l5 5 5-5" />
-            </svg>
-          </div>
-
-          {/* Layer: Data */}
-          <div className="px-6 py-5">
-            <div className="text-[10px] font-semibold uppercase tracking-widest text-accent">
-              Data
-            </div>
-            <div className="mt-3 grid gap-2 sm:grid-cols-3">
-              {[
-                { name: "PostgreSQL 16", note: "7 models · Alembic migrations" },
-                { name: "pgvector", note: "semantic search extension" },
-                { name: "Local Filesystem", note: "uploads / directory" },
-              ].map((c) => (
-                <div key={c.name} className="rounded-lg border border-border bg-surface-soft px-3 py-2.5">
-                  <div className="text-sm font-semibold text-ink">{c.name}</div>
-                  <div className="text-xs text-muted">{c.note}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Architecture guarantees */}
-        <div className="mt-8 grid gap-4 sm:grid-cols-2">
-          {[
-            { title: "Concurrency", desc: "Atomic claim pattern: UPDATE with WHERE clause on status. Exactly one concurrent process wins. Tested with ThreadPoolExecutor." },
-            { title: "Resume", desc: "Per-document checkpoints. Documents already extracted/analyzed are skipped on restart. No finished work is lost." },
-            { title: "Error isolation", desc: "Failed runs don't corrupt other runs. Each run is an independent, guarded state machine." },
-            { title: "Prompt injection", desc: "Documents treated as data, not commands. A dedicated regression test proves this." },
-          ].map((item) => (
-            <Card key={item.title}>
-              <h3 className="text-sm font-semibold text-ink">{item.title}</h3>
-              <p className="mt-1.5 text-sm text-muted">{item.desc}</p>
-            </Card>
           ))}
         </div>
       </Section>
@@ -643,19 +446,6 @@ export default function Home() {
                   </svg>
                 </span>
               </a>
-              {item.source && (
-                <a
-                  href={item.source}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="mt-3 inline-flex items-center gap-1.5 border-t border-border pt-3 text-[11px] font-medium text-muted transition-colors hover:text-accent"
-                >
-                  <svg width="11" height="11" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-                    <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z" />
-                  </svg>
-                  Source · GitHub
-                </a>
-              )}
             </div>
           ))}
         </div>
@@ -670,11 +460,11 @@ export default function Home() {
             grounding, human-in-the-loop review, and a machine interface.
           </SectionDesc>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
-            <a href="/writeup" className="inline-flex items-center gap-2 rounded-lg bg-ink px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-ink/90">
-              Read the write-up
-            </a>
-            <a href="#builds" className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface-soft px-5 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-surface">
-              Explore the builds
+            <a href="https://github.com/Abhay-SKulkarni123/SuperDocs" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-lg bg-ink px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-ink/90">
+              View the GitHub repo
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z" />
+              </svg>
             </a>
           </div>
         </div>

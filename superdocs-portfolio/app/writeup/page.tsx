@@ -58,6 +58,59 @@ const DECISIONS = [
   },
 ];
 
+const ARCHITECTURE = {
+  lead: "FastAPI core, PostgreSQL + pgvector retrieval, React review UI, and an MCP server exposing the full flow, with a deterministic fallback that works with zero keys.",
+  layers: [
+    {
+      h: "Clients",
+      items: [
+        { name: "React Review UI", note: "8 tabs · stage stepper" },
+        { name: "MCP Client", note: "Claude Code · Cursor (stdio)" },
+        { name: "REST / OpenAPI", note: "25 routes" },
+      ],
+    },
+    {
+      h: "API & Orchestration",
+      items: [
+        { name: "FastAPI Application", note: "CORS · health · logging" },
+        { name: "Run Orchestrator", note: "atomic claim · stage progression" },
+      ],
+    },
+    {
+      h: "Services",
+      items: [
+        { name: "LLM Service", note: "OpenAI + deterministic fallback" },
+        { name: "Vector Store", note: "pgvector + keyword scoring" },
+        { name: "Evaluation", note: "rules → findings" },
+        { name: "MCP Server", note: "14 tools · stdio" },
+      ],
+    },
+    {
+      h: "Cross-cutting",
+      items: [
+        { name: "Per-document checkpoints", note: "resume after kill" },
+        { name: "File Watcher", note: "watchdog + polling fallback" },
+        { name: "Evidence tracing", note: "offsets → findings → deliverable" },
+        { name: "Cost & timing", note: "recorded per stage" },
+      ],
+    },
+    {
+      h: "Data",
+      items: [
+        { name: "PostgreSQL 16", note: "7 models · Alembic migrations" },
+        { name: "pgvector", note: "semantic search extension" },
+        { name: "Local Filesystem", note: "uploads / directory" },
+      ],
+    },
+  ],
+  guarantees: [
+    { title: "Concurrency", desc: "Atomic claim pattern: UPDATE with WHERE clause on status. Exactly one concurrent process wins. Tested with ThreadPoolExecutor." },
+    { title: "Resume", desc: "Per-document checkpoints. Documents already extracted/analyzed are skipped on restart. No finished work is lost." },
+    { title: "Error isolation", desc: "Failed runs don't corrupt other runs. Each run is an independent, guarded state machine." },
+    { title: "Prompt injection", desc: "Documents treated as data, not commands. A dedicated regression test proves this." },
+  ],
+};
+
 const VERIFICATION = [
   "The full suite (155 tests and now the expanded frontend/chat coverage) passes without live API keys. Coverage includes kill-and-resume, concurrent runs, prompt injection, byte-proof incremental updates, no-findings clean corpus, evidence offset accuracy, MCP dispatch, LLM fallback, and both Task 2 builds. A live E2E smoke test passed over HTTP.",
 ];
@@ -129,6 +182,37 @@ export default function WriteupPage() {
             {p}
           </p>
         ))}
+
+        <H2>Architecture</H2>
+        <p className="mt-3 leading-relaxed text-muted">{ARCHITECTURE.lead}</p>
+        <div className="mt-4 grid gap-2 sm:grid-cols-2">
+          {ARCHITECTURE.layers.map((layer) => (
+            <div
+              key={layer.h}
+              className="rounded-lg border border-border bg-surface-soft p-4"
+            >
+              <div className="text-[10px] font-semibold uppercase tracking-widest text-accent">
+                {layer.h}
+              </div>
+              <ul className="mt-2 space-y-1 text-sm text-muted">
+                {layer.items.map((it) => (
+                  <li key={it.name}>
+                    <span className="font-medium text-ink">{it.name}</span>{" "}
+                    <span className="text-subtle">· {it.note}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          {ARCHITECTURE.guarantees.map((g) => (
+            <div key={g.title} className="rounded-lg border border-border bg-surface p-4">
+              <h3 className="text-sm font-semibold text-ink">{g.title}</h3>
+              <p className="mt-1 text-sm leading-relaxed text-muted">{g.desc}</p>
+            </div>
+          ))}
+        </div>
 
         <H2>Engineering Decisions</H2>
         {DECISIONS.map((d) => (

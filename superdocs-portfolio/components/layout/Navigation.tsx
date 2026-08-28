@@ -4,7 +4,6 @@ import { useState } from "react";
 
 const NAV_LINKS = [
   { href: "#builds", label: "Builds" },
-  { href: "#architecture", label: "Architecture" },
   { href: "#principles", label: "Principles" },
   { href: "/use-cases", label: "Use cases" },
   { href: "/writeup", label: "Write-up" },
