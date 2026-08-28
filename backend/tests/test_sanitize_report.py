@@ -1,0 +1,196 @@
+"""
+Regression tests for LLM report-output sanitization.
+
+Verifies that model reasoning/drafting scaffolding is stripped from the final
+deliverable while legitimate Markdown (headings, findings, evidence markers,
+tables) and the deterministic fallback remain intact.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from backend.app.services.llm import sanitize_llm_report
+
+
+class TestSanitizeReport:
+    def test_reasoning_block_and_meta_preamble_removed(self) -> None:
+        """ thinking /  response reasoning plus meta headings are stripped."""
+        raw = """ thinking
+Here's a thinking process:
+1. Parse the request.
+2. Map inputs to requirements.
+3. Draft, then self-correct.
+ response
+
+## Deconstruct Requirements & Map to Input
+- Identify title
+## Draft - Section by Section
+1. Title
+2. Findings
+## Self-Correction/Verification
+- Check evidence markers
+## Output Generation
+- Assemble markdown
+## Final check
+## Ready
+
+# Policy Compliance Report
+## Executive Summary
+This policy (TRV-2026-01) becomes effective on August 1, 2026. [EVIDENCE:1]
+
+## Findings
+1. Policy title and identifier. [EVIDENCE:1]
+2. Effective date. [EVIDENCE:2]
+"""
+        out = sanitize_llm_report(raw)
+        assert "Here's a thinking process" not in out
+        assert "Deconstruct Requirements" not in out
+        assert "Draft - Section by Section" not in out
+        assert "Self-Correction" not in out
+        assert "Output Generation" not in out
+        assert "Final check" not in out
+        # Report content and markers survive.
+        assert "# Policy Compliance Report" in out
+        assert "## Executive Summary" in out
+        assert "## Findings" in out
+        assert "[EVIDENCE:1]" in out
+        assert "[EVIDENCE:2]" in out
+
+    def test_clean_report_without_reasoning_is_unchanged(self) -> None:
+        """A clean report with no reasoning/meta content is preserved."""
+        clean = (
+            "# Verification Report\n"
+            "## Analysis\n"
+            "This section analyzes the claims. [EVIDENCE:1]\n\n"
+            "## Verification of Claims\n"
+            "Verified against the source documents. [EVIDENCE:2]\n\n"
+            "## Conclusion\n"
+            "Done. [EVIDENCE:1]\n"
+        )
+        assert sanitize_llm_report(clean) == clean.rstrip("\n")
+
+    def test_evidence_markers_preserved(self) -> None:
+        raw = (
+            "# Report\n"
+            "## Findings\n"
+            "1. Claim A [EVIDENCE:3]\n"
+            "2. Claim B [EVIDENCE:1] and [EVIDENCE:7]\n"
+        )
+        out = sanitize_llm_report(raw)
+        assert "[EVIDENCE:1]" in out
+        assert "[EVIDENCE:3]" in out
+        assert "[EVIDENCE:7]" in out
+
+    def test_headings_findings_and_tables_preserved(self) -> None:
+        raw = (
+            "# Quarterly Compliance Report\n"
+            "## Executive Summary\n"
+            "Overview text.\n\n"
+            "## Key Findings\n"
+            "- Finding one\n"
+            "- Finding two\n\n"
+            "## Evidence Register\n"
+            "| Finding | Claim / Statement | Supporting Evidence |\n"
+            "|---|---|---|\n"
+            "| 1 | Title and identifier | [EVIDENCE:1] |\n"
+            "| 2 | Effective date | [EVIDENCE:1] |\n"
+        )
+        out = sanitize_llm_report(raw)
+        assert "# Quarterly Compliance Report" in out
+        assert "## Executive Summary" in out
+        assert "## Key Findings" in out
+        assert "- Finding one" in out
+        assert "## Evidence Register" in out
+        assert "| 1 | Title and identifier | [EVIDENCE:1] |" in out
+
+    def test_evidence_register_renders_as_valid_table(self) -> None:
+        """A table missing its delimiter is repaired into a valid GFM table."""
+        raw = (
+            "# Report\n"
+            "## Evidence Register\n"
+            "| Finding | Claim / Statement | Supporting Evidence |\n"
+            "| 1 | Title and identifier (TRV-2026-01) | [EVIDENCE:1] |\n"
+            "| 2 | Effective date (August 1, 2026) | [EVIDENCE:1] |\n"
+        )
+        out = sanitize_llm_report(raw)
+        header_line = "| Finding | Claim / Statement | Supporting Evidence |"
+        assert header_line in out
+        # A delimiter row of the same width (3 columns) must sit after header.
+        lines = out.split("\n")
+        idx = lines.index(header_line)
+        delim = lines[idx + 1]
+        assert delim.startswith("|")
+        cells = [
+            c
+            for c in delim.strip().strip("|").split("|")
+        ]
+        assert len(cells) == 3
+        assert all(set(c.strip().replace(" ", "")) == {"-"} for c in cells)
+
+    def test_valid_table_not_mangled(self) -> None:
+        raw = (
+            "# Report\n"
+            "## Evidence Register\n"
+            "| Finding | Claim / Statement | Supporting Evidence |\n"
+            "|---|---|---|\n"
+            "| 1 | Title | [EVIDENCE:1] |\n"
+        )
+        out = sanitize_llm_report(raw)
+        assert "|---|---|---|" in out
+
+    def test_none_input_returns_empty(self) -> None:
+        assert sanitize_llm_report(None) == ""
+        assert sanitize_llm_report("") == ""
+
+
+class TestDeliverableUsesSanitizer:
+    def test_llm_deliverable_sanitizes_output(self, monkeypatch) -> None:
+        """The LLM deliverable path runs the sanitizer on result.text."""
+        from types import SimpleNamespace
+
+        from backend.app.services import deliverable_service as ds
+
+        captured = {}
+
+        class FakeClient:
+            def chat(self, messages, temperature=0.2, max_tokens=4000):
+                captured["prompt"] = messages[-1]["content"]
+                captured["system"] = messages[0]["content"]
+                return SimpleNamespace(
+                    text=(
+                        "# Report\n"
+                        "## Evidence Register\n"
+                        "| Finding | Claim | Supporting Evidence |\n"
+                        "| 1 | Policy title | [EVIDENCE:1] |\n"
+                    )
+                )
+
+        monkeypatch.setattr(ds, "get_llm_client", lambda: FakeClient())
+        monkeypatch.setattr(ds.settings, "deliverable_max_evidence", 5)
+        monkeypatch.setattr(ds.settings, "deliverable_max_tokens", 500)
+
+        evidence = [
+            SimpleNamespace(
+                id=1,
+                claim="Policy title",
+                excerpt="TRV-2026-01",
+                document_id="doc-1",
+            )
+        ]
+        documents = [
+            SimpleNamespace(
+                filename="policy.txt",
+                summary="A policy document.",
+            )
+        ]
+
+        content, links = ds._llm_deliverable(documents, evidence)
+
+        # Prompt now instructs the model to output ONLY the final report.
+        assert "CRITICAL OUTPUT RULES" in captured["prompt"]
+        assert "return only the final report" in captured["prompt"].lower()
+        # Sanitized output is stored (a valid delimiter row is present).
+        assert "# Report" in content
+        assert "| --- | --- | --- |" in content
+        assert "[EVIDENCE:1]" in content

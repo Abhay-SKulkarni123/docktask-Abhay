@@ -21,7 +21,11 @@ from backend.app.models.document import Document
 from backend.app.models.evidence import Evidence
 from backend.app.models.run import Run
 from backend.app.core.config import settings
-from backend.app.services.llm import get_llm_client, is_llm_available
+from backend.app.services.llm import (
+    get_llm_client,
+    is_llm_available,
+    sanitize_llm_report,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -174,6 +178,17 @@ Every finding MUST be traceable to specific evidence items. Do not invent
 facts that are not supported by the evidence. If evidence is insufficient
 for a claim, say so explicitly.
 
+CRITICAL OUTPUT RULES:
+- Return ONLY the final report. The report IS the deliverable.
+- Do NOT include any reasoning, thinking steps, planning, drafting notes,
+  self-correction, verification commentary, or meta-commentary about how you
+  produced the report.
+- Do NOT restate the instructions, the input prompts, or list your process.
+- Do NOT add internal section headings such as "Analyze User Input",
+  "Draft - Section by Section", "Self-Correction/Verification", "Output
+  Generation", "Final check", or "Ready". Those are forbidden in the output.
+- Begin directly with the report title.
+
 Document summaries:
 ---
 {document_summaries}
@@ -193,9 +208,14 @@ evidence item supports each finding, where N is the evidence number.
             {
                 "role": "system",
                 "content": (
-                    "You are a precise document analysis assistant. "
-                    "Produce structured reports that trace every claim "
-                    "to supporting evidence. Never invent facts."
+                    "You are a precise document analysis assistant that "
+                    "produces a final, user-facing report. Output ONLY the "
+                    "finished report as Markdown. Never include your "
+                    "reasoning, planning, drafting notes, self-correction, "
+                    "verification commentary, or any meta-commentary about "
+                    "how the report was produced. Trace every claim to "
+                    "supporting evidence with [EVIDENCE:N] markers. Never "
+                    "invent facts."
                 ),
             },
             {"role": "user", "content": prompt},
@@ -204,7 +224,7 @@ evidence item supports each finding, where N is the evidence number.
         max_tokens=max_tokens,
     )
 
-    content = result.text
+    content = sanitize_llm_report(result.text)
 
     # Parse [EVIDENCE:N] markers to build evidence links
     import re

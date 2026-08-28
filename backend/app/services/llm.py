@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -688,6 +689,250 @@ def parse_json_response(text: str) -> dict[str, Any] | None:
     if isinstance(data, dict):
         return data
     return None
+
+
+# ---------------------------------------------------------------------------
+# Report output sanitization
+#
+# LLM-delivered reports occasionally leak the model's internal reasoning or
+# drafting scaffolding (e.g. " thinking ...  response", brainstorming
+# outlines, meta-process headings). These are stripped from the final,
+# user-facing deliverable while legitimate Markdown (headings, findings,
+# evidence markers, tables) is preserved.
+# ---------------------------------------------------------------------------
+
+# Exact, anchored phrases that mark internal meta-process sections rather than
+# real report content. Because they are anchored (full match on the heading),
+# legitimate report headings that merely contain e.g. "verification" as a
+# small part of a longer title ("Verification of Claims") are NOT removed.
+_META_HEADING_RE = re.compile(
+    r"^(?:analyze user input"
+    r"|deconstruct requirements(?:\s*[&/]\s*map to input)?"
+    r"|draft\s*[-–]\s*section\s*[-–]?\s*by\s*section"
+    r"|self[- ]correction(?:\s*/\s*verification)?"
+    r"|output generation"
+    r"|final\s*checks?"
+    r"|ready"
+    r")$",
+    re.IGNORECASE,
+)
+
+_REASONING_OPEN = re.compile(
+    r"^\s*(?:<|\[)?(?:thinking|reasoning|scratchpad|"
+    r"chain[- ]of[- ]thought|draft)(?:>|\])?\s*[:.]?\s*$",
+    re.IGNORECASE,
+)
+_REASONING_CLOSE = re.compile(
+    r"^\s*(?:</|\[/)?(?:thinking|reasoning|scratchpad|"
+    r"chain[- ]of[- ]thought|draft|response)(?:>|\])?\s*[:.]?\s*$",
+    re.IGNORECASE,
+)
+
+_REASONING_TAG = re.compile(
+    r"^\s*(?:<|\[|</|\[/)?(?:thinking|reasoning|scratchpad|"
+    r"chain[- ]of[- ]thought|draft|response)(?:>|\])?\s*:?\s*$",
+    re.IGNORECASE,
+)
+
+
+def _heading_level(line: str) -> int | None:
+    m = re.match(r"^(#{1,6})\s+", line)
+    return len(m.group(1)) if m else None
+
+
+def _meta_heading_text(line: str) -> str | None:
+    """Return the heading phrase if ``line`` is a (possibly `## ` prefixed) meta heading."""
+    s = line.strip()
+    s = re.sub(r"^#{1,6}\s*", "", s).strip().strip(": ")
+    if not s or len(s) > 60:
+        return None
+    if not _META_HEADING_RE.fullmatch(s):
+        return None
+    return s
+
+
+def _strip_reasoning_blocks(text: str) -> str:
+    """Remove explicit reasoning wrapper blocks (thinking/response etc.)."""
+    lines = text.split("\n")
+    out: list[str] = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if _REASONING_OPEN.match(line):
+            # Consume the reasoning region up to its matching close tag.
+            depth = 1
+            i += 1
+            while i < len(lines) and depth > 0:
+                if _REASONING_OPEN.match(lines[i]):
+                    depth += 1
+                elif _REASONING_CLOSE.match(lines[i]):
+                    depth -= 1
+                i += 1
+            continue
+        # Drop stray reasoning-tag lines (e.g. a lone closing " response").
+        if _REASONING_TAG.match(line):
+            i += 1
+            continue
+        out.append(line)
+        i += 1
+    return "\n".join(out)
+
+
+def _drop_leading_meta_preamble(text: str) -> str:
+    """
+    Drop a purely meta reasoning/drafting preamble that precedes the actual
+    report (everything before the first real, non-meta report heading) — but
+    only when the text actually starts with meta/reasoning content (so a
+    legitimate prologue is never eaten).
+    """
+    lines = text.split("\n")
+    # First real report heading (a heading that is NOT a meta-process heading).
+    start: int | None = None
+    for idx, ln in enumerate(lines):
+        if _heading_level(ln) is not None and _meta_heading_text(ln) is None:
+            start = idx
+            break
+    if start is None:
+        return text
+    # First non-blank line before that heading.
+    first_content = next(
+        (i for i, ln in enumerate(lines[:start]) if ln.strip()),
+        None,
+    )
+    if first_content is None:
+        return text
+    starter = lines[first_content].strip()
+    if _REASONING_TAG.match(starter) or _meta_heading_text(starter) is not None:
+        return "\n".join(lines[start:])
+    return text
+
+
+def _make_table_delimiter(cols: int) -> str:
+    """Build a standard GFM delimiter row, e.g. ``| --- | --- | --- |``."""
+    return "| " + " | ".join(["---"] * max(1, cols)) + " |"
+
+
+def _repair_markdown_tables(text: str) -> str:
+    """
+    Normalize GFM tables so the frontend renderer recognizes them.
+
+    A Markdown table needs: a header row, then a delimiter row (e.g.
+    |---|---|) of the SAME column count, then body rows. LLM output
+    sometimes omits the delimiter or emits uneven columns, which makes the
+    renderer collapse the header into one cell. We repair by inserting a
+    delimiter that matches the header's column count whenever a table header
+    is directly followed by a body row (no delimiter in between).
+    """
+    lines = text.split("\n")
+    n = len(lines)
+    out: list[str] = []
+    i = 0
+    while i < n:
+        line = lines[i]
+        if _is_table_like(line) and not _is_table_delimiter(line):
+            header_cols = len(_split_table_cells(line))
+            j = i + 1
+            while j < n and not lines[j].strip():
+                j += 1
+            nxt = lines[j] if j < n else ""
+            if _is_table_like(nxt) or _is_table_delimiter(nxt):
+                # A table block starts at line i. Emit header + delimiter, then
+                # emit the body rows verbatim (never re-treat them as headers).
+                block = [line]
+                if _is_table_delimiter(nxt):
+                    if len(_split_table_cells(nxt)) == header_cols:
+                        block.append(nxt)
+                    else:
+                        block.append(_make_table_delimiter(header_cols))
+                    i = j + 1
+                else:
+                    block.append(_make_table_delimiter(header_cols))
+                    i = j
+                while i < n and _is_table_like(lines[i]) and not _is_table_delimiter(lines[i]):
+                    block.append(lines[i])
+                    i += 1
+                out.extend(block)
+                continue
+        out.append(line)
+        i += 1
+    return "\n".join(out)
+
+
+def _remove_meta_headings(text: str) -> str:
+    """Drop exact meta-process heading lines that appear anywhere in the text."""
+    lines = []
+    for ln in text.split("\n"):
+        if _meta_heading_text(ln) is not None:
+            continue
+        lines.append(ln)
+    return "\n".join(lines)
+
+
+def _split_table_cells(line: str) -> list[str]:
+    s = line.strip()
+    if not s.startswith("|"):
+        s = "|" + s
+    if not s.endswith("|"):
+        s = s + "|"
+    inner = s[1:-1]
+    cells: list[str] = []
+    buf: list[str] = []
+    esc = False
+    for ch in inner:
+        if esc:
+            buf.append(ch)
+            esc = False
+        elif ch == "\\":
+            buf.append(ch)
+            esc = True
+        elif ch == "|":
+            cells.append("".join(buf).strip())
+            buf = []
+        else:
+            buf.append(ch)
+    cells.append("".join(buf).strip())
+    return cells
+
+
+def _is_table_like(line: str) -> bool:
+    s = line.strip()
+    if not s.startswith("|") or not s.endswith("|"):
+        return False
+    return len(_split_table_cells(s)) >= 2
+
+
+def _is_table_delimiter(line: str) -> bool:
+    s = line.strip()
+    if not s.startswith("|") or "|" not in s[1:]:
+        return False
+    cells = _split_table_cells(s)
+    return bool(cells) and all(
+        c != "" and all(ch in "-:" for ch in c) for c in cells
+    )
+
+
+def sanitize_llm_report(text: str) -> str:
+    """
+    Sanitize LLM-generated report text for user-facing delivery.
+
+    Removes:
+      - explicit reasoning blocks ( thinking/ response, reasoning wrappers),
+      - leading "Here's a thinking process" preambles,
+      - internal meta-process/drafting headings (output generation, ready,
+        deconstruct requirements, self-correction, etc.),
+    and repairs Markdown tables so the Evidence Register renders as a valid
+    table.
+
+    Legitimate report content — headings, findings, evidence markers,
+    tables, explanations — is preserved regardless of vocabulary.
+    """
+    if not text or not isinstance(text, str):
+        return text or ""
+    cleaned = _strip_reasoning_blocks(text)
+    cleaned = _drop_leading_meta_preamble(cleaned)
+    cleaned = _remove_meta_headings(cleaned)
+    cleaned = _repair_markdown_tables(cleaned)
+    return cleaned.strip("\n")
 
 
 def embeddings_available() -> bool:
