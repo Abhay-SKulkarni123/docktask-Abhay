@@ -188,6 +188,28 @@ This policy (TRV-2026-01) becomes effective on August 1, 2026. [EVIDENCE:1]
         assert "[EVIDENCE:1] Source: policy.txt" in out
         assert out.rstrip().endswith("Content: TRV-2026-01.")
 
+    def test_introspective_self_eval_lines_removed(self) -> None:
+        """Leading self-eval commentary (e.g. '*Result looks solid.*') is stripped."""
+        raw = (
+            "*Wait, let me check the Evidence Register format.* The prompt asks for "
+            "an evidence register. The findings are clearly linked.\n\n"
+            "    *Result looks solid.*\n\n"
+            "# Employee Travel Policy Analysis Report\n"
+            "## Executive Summary\n"
+            "Overview. [EVIDENCE:1]\n\n"
+            "## Evidence Register\n"
+            "| Evidence ID | Source Description | Supported Findings |\n"
+            "| --- | --- | --- |\n"
+            "| [EVIDENCE:1] | Policy excerpt | Policy Identification |\n"
+        )
+        out = sanitize_llm_report(raw)
+        assert "let me check" not in out
+        assert "Result looks solid" not in out
+        # Report title, table, and markers survive.
+        assert "# Employee Travel Policy Analysis Report" in out
+        assert "| Evidence ID | Source Description | Supported Findings |" in out
+        assert "[EVIDENCE:1]" in out
+
 
 class TestDeliverableUsesSanitizer:
     def test_llm_deliverable_sanitizes_output(self, monkeypatch) -> None:

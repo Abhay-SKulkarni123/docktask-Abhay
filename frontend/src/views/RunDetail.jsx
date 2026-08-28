@@ -1134,6 +1134,9 @@ function DeliverableTab({
 // The actual report body is preserved verbatim.
 const META_PROCESS_RE = /^[#>\s]*(final\s+output\s+generation|final\s+checks?|ready|self[\s-]correction|verification|output\s+generation|draft[\s-]?section|deconstruct\s+requirements|analyze\s+user\s+input)[\s:,.;-].*$/i;
 const REASONING_TAG_RE = /^\s*(?:<\/?(?:thinking|reasoning|scratchpad)>|\u003cthinking\u003e|<\/thinking>)?\s*(thinking|reasoning|scratchpad|draft|response)\s*:?\s*$/i;
+// Introspective self-eval the model sometimes prepends/appends, e.g.
+// "*Wait, let me check the Evidence Register format.* ..." or "*Result looks solid.*".
+const INTROSPECT_RE = /^\s*(?:\*\s*)?(?:(?:wait|ok|hmm|so|now)[,!.]?\s+let\s+me\s+(?:check|verify|re-?check|review|confirm)|(?:result|output|draft|draft\s+table|table)\s+looks?\s+(?:solid|good|correct|right|fine|clean)|this\s+(?:looks|seems|is|matches)\s+(?:solid|good|correct|right|fine|consistent|clean|on\s+track)|matches\s+all\s+constraints|final\s+output\s+generation|proceed\s+to\s+generate)/i;
 
 function stripReasoningBlock(text) {
   const lines = String(text || "").split("\n");
@@ -1149,13 +1152,14 @@ function stripReasoningBlock(text) {
   const from = firstRealHeading > 0 ? firstRealHeading : 0;
   const keep = lines.slice(from);
 
-  // Remove stray reasoning-tag lines and meta-process lines anywhere in the
-  // report body, then trim trailing blank lines.
+  // Remove stray reasoning-tag lines and meta/introspection lines anywhere in
+  // the report body, then trim trailing blank lines.
   const clean = keep.filter((ln) => {
     const t = ln.trim();
     if (!t) return true;
     if (REASONING_TAG_RE.test(t)) return false;
     if (META_PROCESS_RE.test(ln) || META_PROCESS_RE.test(t)) return false;
+    if (INTROSPECT_RE.test(ln) || INTROSPECT_RE.test(t)) return false;
     return true;
   });
   return clean.join("\n").trim();

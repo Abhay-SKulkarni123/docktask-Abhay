@@ -735,6 +735,22 @@ _REASONING_TAG = re.compile(
     re.IGNORECASE,
 )
 
+# Introspective self-eval commentary the model sometimes appends/prepends,
+# e.g. "*Wait, let me check the Evidence Register format.* ..." or
+# "*Result looks solid.*". Matched against the start of a line so legitimate
+# report sentences are left intact.
+_INTROSPECT_RE = re.compile(
+    r"^(?:\s*\*\s*)?(?:"
+    r"(?:wait|ok|hmm|so|now)[,!.]?\s+let\s+me\s+(?:check|verify|re-?check|review|confirm)"
+    r"|(?:result|output|draft|draft table|table)\s+looks?\s+(?:solid|good|correct|right|fine|clean)"
+    r"|this\s+(?:looks|seems|is|matches)\s+(?:solid|good|correct|right|fine|consistent|clean|on\s+track)"
+    r"|matches\s+all\s+constraints"
+    r"|final\s+output\s+generation"
+    r"|proceed\s+to\s+generate"
+    r")",
+    re.IGNORECASE,
+)
+
 
 def _heading_level(line: str) -> int | None:
     m = re.match(r"^(#{1,6})\s+", line)
@@ -803,7 +819,11 @@ def _drop_leading_meta_preamble(text: str) -> str:
     if first_content is None:
         return text
     starter = lines[first_content].strip()
-    if _REASONING_TAG.match(starter) or _meta_heading_text(starter) is not None:
+    if (
+        _REASONING_TAG.match(starter)
+        or _meta_heading_text(starter) is not None
+        or _INTROSPECT_RE.match(starter)
+    ):
         return "\n".join(lines[start:])
     return text
 
@@ -877,6 +897,9 @@ def _remove_meta_headings(text: str) -> str:
         # Drop meta-instruction paragraphs such as
         # "Final Output Generation: (Proceed to generate exactly the text above)."
         if _META_PARA_RE.match(stripped):
+            continue
+        # Drop introspective self-eval lines, e.g. "*Result looks solid.*".
+        if _INTROSPECT_RE.match(ln) or _INTROSPECT_RE.match(stripped):
             continue
         lines.append(ln)
     return "\n".join(lines)
