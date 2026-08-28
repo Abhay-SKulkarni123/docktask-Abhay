@@ -23,7 +23,7 @@ const BUILDS = [
     system:
       "Six visible stages (INGEST → EXTRACT → ANALYZE → REVIEW → COMMIT → COMPLETE) with per-document checkpoints. Evidence carries character offsets into source. A human gates every commit.",
     links: [
-      { label: "Explore the build", href: "#overview" },
+      { label: "Explore the build", href: "#builds" },
     ],
   },
   {
@@ -329,31 +329,6 @@ export default function Home() {
               </svg>
             </a>
           </div>
-        </div>
-      </Section>
-
-      {/* ===================== OVERVIEW ===================== */}
-      <Section id="overview" className="border-t border-border">
-        <SectionLabel>Overview</SectionLabel>
-        <SectionTitle>The Challenge</SectionTitle>
-        <SectionDesc>
-          Four delivery tracks from the assessment: the agentic system, two
-          builds on SuperDocs, use cases, and submission deliverables.
-        </SectionDesc>
-
-        <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {[
-            { num: "01", title: "Agentic Document Intelligence System", purpose: "An orchestrator over a pile of documents that moves through visible stages, survives interruption, exposes a machine interface, and never fabricates evidence." },
-            { num: "02", title: "Builds on SuperDocs", purpose: "Two builds on top of the SuperDocs API/MCP: a SOP training packet generator and a report-writer MCP agent skill." },
-            { num: "03", title: "Use Cases", purpose: "10 real-world use cases with named buyer companies across procurement, clinical, lending, compliance, and analyst teams." },
-            { num: "04", title: "Submission Deliverables", purpose: "One-page write-up, demo video, architecture diagram, and four submission questions." },
-          ].map((t) => (
-            <Card key={t.num}>
-              <div className="text-xs font-bold text-accent">Task {t.num}</div>
-              <h3 className="mt-2 text-sm font-semibold text-ink">{t.title}</h3>
-              <p className="mt-1.5 text-xs leading-relaxed text-muted">{t.purpose}</p>
-            </Card>
-          ))}
         </div>
       </Section>
 
