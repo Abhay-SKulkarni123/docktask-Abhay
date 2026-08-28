@@ -981,7 +981,7 @@ function DeliverableTab({
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(
-        `${deliverable.title || "Analysis report"}\n\n${deliverable.content}`,
+        `${deliverable.title || "Analysis report"}\n\n${stripReasoningBlock(deliverable.content)}`,
       );
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
@@ -1043,7 +1043,7 @@ function DeliverableTab({
             )}
           </div>
 
-          <MarkdownBlock text={deliverable.content} />
+          <MarkdownBlock text={stripReasoningBlock(deliverable.content)} />
 
           {documents.length > 0 && (
             <div className="report-sources">
@@ -1121,6 +1121,29 @@ function DeliverableTab({
 // user. Content is trusted (produced by our own backend) and is rendered as
 // text nodes, so no raw HTML is injected.
 // ---------------------------------------------------------------------------
+// Frontend safety net for report content. Strips model reasoning/drafting
+// scaffolding (e.g. a leading " thinking ... response" block) that some
+// providers prepend, so the deliverable and its copied text are clean even
+// if the backend has not yet regenerated the stored content. Only content
+// that precedes the real report heading is removed; the report itself is
+// preserved verbatim.
+function stripReasoningBlock(text) {
+  const lines = String(text || "").split("\n");
+  // Find the first real report heading (# ...). Everything before it that
+  // looks like the reasoning preamble (" thinking"/"<thinking>" ... a closing
+  // " response"/"</thinking>" or meta text) is dropped.
+  let firstRealHeading = -1;
+  for (let i = 0; i < lines.length; i += 1) {
+    if (/^#{1,6}\s+/.test(lines[i].trim())) {
+      firstRealHeading = i;
+      break;
+    }
+  }
+  if (firstRealHeading <= 0) return text;
+  const keep = lines.slice(firstRealHeading);
+  return keep.join("\n").trim();
+}
+
 export function MarkdownBlock({ text }) {
   const blocks = tokenizeMarkdown(String(text || ""));
   return (
