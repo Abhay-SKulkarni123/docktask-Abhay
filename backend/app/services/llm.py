@@ -879,30 +879,49 @@ def _repair_markdown_tables(text: str) -> str:
 
 
 def _remove_meta_headings(text: str) -> str:
-    """Drop exact meta-process heading AND instruction lines that appear anywhere."""
+    """Drop exact meta-process heading AND instruction lines/paragraphs."""
     _META_PARA_RE = re.compile(
-        r"^(?:final\s+output\s+generation|output\s+generation|final\s+checks?|"
-        r"ready|self[- ]correction|deconstruct\s+requirements|"
-        r"analyze\s+user\s+input)[\s:,.;-]",
+        # Optional markdown bullet/asterisk/blockquote marker, then the meta
+        # keyword. Covers e.g. "*Self-Correction on Evidence Register:* ...",
+        # "**Ready:**", "Final checks:", "Deconstruct requirements..." etc.
+        r"^\s*(?:[*\-+>#]\s*)*\*\*?\s*"
+        r"(?:final\s+output\s+generation|output\s+generation|final\s+checks?|"
+        r"ready|self[\s-]correction(?:\s*/\s*verification)?|"
+        r"deconstruct\s+requirements|analyze\s+user\s+input|"
+        r"draft[\s-]section[\s-]by[\s-]section)"
+        r"(?:[\s:,.;-]|$)",
         re.IGNORECASE,
     )
-    lines = []
-    for ln in text.split("\n"):
-        stripped = ln.strip()
+    lines = text.split("\n")
+    out: list[str] = []
+    i = 0
+    while i < len(lines):
+        stripped = lines[i].strip()
         if not stripped:
-            lines.append(ln)
+            out.append(lines[i])
+            i += 1
             continue
-        if _meta_heading_text(ln) is not None:
+        if _meta_heading_text(lines[i]) is not None:
+            i += 1
             continue
         # Drop meta-instruction paragraphs such as
         # "Final Output Generation: (Proceed to generate exactly the text above)."
+        # or a self-correction note spanning multiple sentences, e.g.
+        # "*Self-Correction on Evidence Register:* The prompt asks... . The
+        #  register should map Evidence 1 to the findings."
         if _META_PARA_RE.match(stripped):
+            # Consume the whole paragraph (until the next blank line).
+            i += 1
+            while i < len(lines) and lines[i].strip():
+                i += 1
             continue
         # Drop introspective self-eval lines, e.g. "*Result looks solid.*".
-        if _INTROSPECT_RE.match(ln) or _INTROSPECT_RE.match(stripped):
+        if _INTROSPECT_RE.match(lines[i]) or _INTROSPECT_RE.match(stripped):
+            i += 1
             continue
-        lines.append(ln)
-    return "\n".join(lines)
+        out.append(lines[i])
+        i += 1
+    return "\n".join(out)
 
 
 def _split_table_cells(line: str) -> list[str]:

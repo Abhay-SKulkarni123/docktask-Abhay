@@ -210,6 +210,49 @@ This policy (TRV-2026-01) becomes effective on August 1, 2026. [EVIDENCE:1]
         assert "| Evidence ID | Source Description | Supported Findings |" in out
         assert "[EVIDENCE:1]" in out
 
+    def test_self_correction_paragraph_with_bullet_removed(self) -> None:
+        """A '*Self-Correction on Evidence Register:* ...' paragraph is fully dropped."""
+        raw = (
+            "# Report on Employee Travel Policy - Revised\n"
+            "## Executive Summary\n"
+            "Manager approval is required. [EVIDENCE:1]\n\n"
+            "## Findings\n"
+            "1. Document Identification. [EVIDENCE:1]\n\n"
+            "## Evidence Register\n"
+            "| Evidence ID | Source / Description | Supported Findings |\n"
+            "|---|---|---|\n"
+            "| [EVIDENCE:1] | policy.txt | Finding 1 |\n\n"
+            "    *Self-Correction on Evidence Register:* The prompt asks for an "
+            "'evidence register showing where each finding comes from'. The table "
+            "format is good. The register should map Evidence 1 to the findings.\n"
+        )
+        out = sanitize_llm_report(raw)
+        assert "Self-Correction" not in out
+        assert "evidence register showing where each finding comes from" not in out
+        assert "The table format is good" not in out
+        # Report + register survive.
+        assert "# Report on Employee Travel Policy - Revised" in out
+        assert "## Evidence Register" in out
+        assert "| [EVIDENCE:1] | policy.txt | Finding 1 |" in out
+
+    def test_self_correction_heading_removed(self) -> None:
+        """A '## Self-Correction/Verification' heading line is dropped."""
+        raw = (
+            "# Report\n"
+            "## Findings\n"
+            "1. Claim. [EVIDENCE:1]\n\n"
+            "## Self-Correction/Verification\n"
+            "Check the evidence markers.\n\n"
+            "## Evidence Register\n"
+            "| ID | Source |\n"
+            "|---|---|\n"
+            "| [EVIDENCE:1] | policy.txt |\n"
+        )
+        out = sanitize_llm_report(raw)
+        assert "Self-Correction" not in out
+        assert "# Report" in out
+        assert "| [EVIDENCE:1] | policy.txt |" in out
+
 
 class TestDeliverableUsesSanitizer:
     def test_llm_deliverable_sanitizes_output(self, monkeypatch) -> None:

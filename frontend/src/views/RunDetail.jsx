@@ -1132,7 +1132,7 @@ function DeliverableTab({
 //     "Final Output Generation: ...", "Final check", "Ready",
 //     "Self-Correction", "Deconstruct Requirements".
 // The actual report body is preserved verbatim.
-const META_PROCESS_RE = /^[#>\s]*(final\s+output\s+generation|final\s+checks?|ready|self[\s-]correction|verification|output\s+generation|draft[\s-]?section|deconstruct\s+requirements|analyze\s+user\s+input)[\s:,.;-].*$/i;
+const META_PROCESS_RE = /^[#>*\s-]*(final\s+output\s+generation|final\s+checks?|ready|self[\s-]correction|verification|output\s+generation|draft[\s-]?section|deconstruct\s+requirements|analyze\s+user\s+input)[\s:,.;-].*$/i;
 const REASONING_TAG_RE = /^\s*(?:<\/?(?:thinking|reasoning|scratchpad)>|\u003cthinking\u003e|<\/thinking>)?\s*(thinking|reasoning|scratchpad|draft|response)\s*:?\s*$/i;
 // Introspective self-eval the model sometimes prepends/appends, e.g.
 // "*Wait, let me check the Evidence Register format.* ..." or "*Result looks solid.*".
@@ -1153,16 +1153,35 @@ function stripReasoningBlock(text) {
   const keep = lines.slice(from);
 
   // Remove stray reasoning-tag lines and meta/introspection lines anywhere in
-  // the report body, then trim trailing blank lines.
-  const clean = keep.filter((ln) => {
+  // the report body, then trim trailing blank lines. When a line starts a
+  // meta-process note (e.g. "*Self-Correction on Evidence Register:* ..."),
+  // drop the ENTIRE paragraph (all continuation lines up to the next blank)
+  // because these notes span multiple sentences.
+  const out = [];
+  for (let i = 0; i < keep.length; i += 1) {
+    const ln = keep[i];
     const t = ln.trim();
-    if (!t) return true;
-    if (REASONING_TAG_RE.test(t)) return false;
-    if (META_PROCESS_RE.test(ln) || META_PROCESS_RE.test(t)) return false;
-    if (INTROSPECT_RE.test(ln) || INTROSPECT_RE.test(t)) return false;
-    return true;
-  });
-  return clean.join("\n").trim();
+    if (!t) {
+      out.push(ln);
+      continue;
+    }
+    const isMetaStart =
+      REASONING_TAG_RE.test(t) ||
+      META_PROCESS_RE.test(ln) ||
+      META_PROCESS_RE.test(t) ||
+      INTROSPECT_RE.test(ln) ||
+      INTROSPECT_RE.test(t);
+    if (isMetaStart) {
+      // Consume the rest of the paragraph (up to the next blank line).
+      i += 1;
+      while (i < keep.length && keep[i].trim()) {
+        i += 1;
+      }
+      continue;
+    }
+    out.push(ln);
+  }
+  return out.join("\n").trim();
 }
 
 export function MarkdownBlock({ text }) {
