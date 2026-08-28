@@ -833,17 +833,63 @@ def _make_table_delimiter(cols: int) -> str:
     return "| " + " | ".join(["---"] * max(1, cols)) + " |"
 
 
+def _is_tab_separated(line: str) -> bool:
+    """True when a line is tab-delimited into >= 2 non-empty fields."""
+    return "\t" in line and len([c for c in line.split("\t") if c.strip()]) >= 2
+
+
+def _normalize_tab_tables(text: str) -> str:
+    """
+    Convert contiguous tab-separated (TSV) blocks — which the LLM sometimes
+    emits for the Evidence Register — into valid GFM pipe tables.
+
+    A block counts as a table when it contains at least two non-blank lines
+    that are each tab-separated into >= 2 fields. Paragraph prose almost never
+    matches, so real tables are converted without corrupting narrative text.
+    """
+    lines = text.split("\n")
+    n = len(lines)
+    out: list[str] = []
+    i = 0
+    while i < n:
+        if _is_tab_separated(lines[i]):
+            # Collect the contiguous tab-separated block.
+            j = i
+            block: list[str] = []
+            while j < n and lines[j].strip() and _is_tab_separated(lines[j]):
+                block.append(lines[j])
+                j += 1
+            if len(block) >= 2:
+                headers = _split_table_cells("| " + " | ".join(block[0].split("\t")) + " |")
+                rows = [
+                    _split_table_cells("| " + " | ".join(r.split("\t")) + " |")
+                    for r in block[1:]
+                ]
+                out.append("| " + " | ".join(headers) + " |")
+                out.append(_make_table_delimiter(len(headers)))
+                for row in rows:
+                    out.append("| " + " | ".join(row) + " |")
+                i = j
+                continue
+        out.append(lines[i])
+        i += 1
+    return "\n".join(out)
+
+
 def _repair_markdown_tables(text: str) -> str:
     """
     Normalize GFM tables so the frontend renderer recognizes them.
 
     A Markdown table needs: a header row, then a delimiter row (e.g.
     |---|---|) of the SAME column count, then body rows. LLM output
-    sometimes omits the delimiter or emits uneven columns, which makes the
-    renderer collapse the header into one cell. We repair by inserting a
-    delimiter that matches the header's column count whenever a table header
-    is directly followed by a body row (no delimiter in between).
+    sometimes omits the delimiter, emits uneven columns, or uses
+    tab-separated (TSV) rows, which makes the renderer collapse the header
+    into one cell. We first normalize TSV blocks into pipe tables, then
+    insert a delimiter that matches the header's column count whenever a
+    table header is directly followed by a body row (no delimiter in
+    between).
     """
+    text = _normalize_tab_tables(text)
     lines = text.split("\n")
     n = len(lines)
     out: list[str] = []

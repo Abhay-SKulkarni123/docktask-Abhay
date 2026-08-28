@@ -253,6 +253,31 @@ This policy (TRV-2026-01) becomes effective on August 1, 2026. [EVIDENCE:1]
         assert "# Report" in out
         assert "| [EVIDENCE:1] | policy.txt |" in out
 
+    def test_tab_separated_evidence_register_becomes_table(self) -> None:
+        """A tab-delimited Evidence Register is normalized into a valid pipe table."""
+        raw = (
+            "# Report on Employee Travel Policy - Revised\n"
+            "## Executive Summary\n"
+            "Manager approval is required. [EVIDENCE:1]\n\n"
+            "## Evidence Register\n"
+            "Evidence ID\tDescription\tSupported Findings\n"
+            "[EVIDENCE:1]\tExtract from policy.txt detailing Policy ID.\tPolicy ID, Owner\n"
+        )
+        out = sanitize_llm_report(raw)
+        # The tab rows must become a pipe table with a matching delimiter.
+        assert "| Evidence ID | Description | Supported Findings |" in out
+        assert "| Evidence ID | Description | Supported Findings |" in out
+        lines = out.split("\n")
+        idx = lines.index("| Evidence ID | Description | Supported Findings |")
+        delim = lines[idx + 1]
+        cells = [
+            c
+            for c in delim.strip().strip("|").split("|")
+        ]
+        assert len(cells) == 3
+        assert all(set(c.strip().replace(" ", "")) == {"-"} for c in cells)
+        assert any("policy.txt" in ln and ln.strip().startswith("|") for ln in lines)
+
 
 class TestDeliverableUsesSanitizer:
     def test_llm_deliverable_sanitizes_output(self, monkeypatch) -> None:

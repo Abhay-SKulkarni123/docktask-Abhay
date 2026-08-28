@@ -153,8 +153,8 @@ const PRINCIPLES = [
 const PROOF = [
   { num: "01", label: "Task 1 · Agentic System", desc: "Agentic document intelligence: extraction, evidence grounding, rules, human gate. Open the deployed app to run a live analysis.", href: "https://docktask-abhay.vercel.app/", external: true, sub: "Open the live app" },
   { num: "02", label: "Task 2 · Builds on SuperDocs", desc: "SOP training packet generator + report-writer skill. Run both live against the deployed API.", href: "/task2", external: false, newTab: true, sub: "Open the live demo" },
-  { num: "03", label: "Task 3 · Use Cases", desc: "Ten real-world use cases with named buyer companies, grounded in the system.", href: "/use-cases", external: false, sub: "Open the write-up" },
-  { num: "04", label: "Task 4 · One-Page Write-up", desc: "The whole project in a single page: problem, all four tasks, engineering decisions, verification, and limitations.", href: "/writeup", external: false, sub: "Open the write-up" },
+  { num: "03", label: "Task 3 · Use Cases", desc: "Ten real-world use cases with named buyer companies, grounded in the system.", href: "/use-cases", external: false, newTab: true, sub: "Open the write-up" },
+  { num: "04", label: "Task 4 · One-Page Write-up", desc: "The whole project in a single page: problem, all four tasks, engineering decisions, verification, and limitations.", href: "/writeup", external: false, newTab: true, sub: "Open the write-up" },
 ];
 
 /* ------------------------------------------------------------------ */

@@ -185,31 +185,66 @@ export default function WriteupPage() {
 
         <H2>Architecture</H2>
         <p className="mt-3 leading-relaxed text-muted">{ARCHITECTURE.lead}</p>
-        <div className="mt-4 grid gap-2 sm:grid-cols-2">
-          {ARCHITECTURE.layers.map((layer) => (
-            <div
-              key={layer.h}
-              className="rounded-lg border border-border bg-surface-soft p-4"
-            >
-              <div className="text-[10px] font-semibold uppercase tracking-widest text-accent">
-                {layer.h}
-              </div>
-              <ul className="mt-2 space-y-1 text-sm text-muted">
-                {layer.items.map((it) => (
-                  <li key={it.name}>
-                    <span className="font-medium text-ink">{it.name}</span>{" "}
-                    <span className="text-subtle">· {it.note}</span>
-                  </li>
-                ))}
-              </ul>
+
+        <div className="mt-6 overflow-hidden rounded-2xl border border-border bg-surface shadow-[0_18px_50px_-30px_rgba(15,23,42,0.55)]">
+          <div className="border-b border-border bg-gradient-to-br from-accent-soft to-surface px-6 py-4">
+            <div className="text-[10px] font-semibold uppercase tracking-widest text-accent">
+              System topology
             </div>
-          ))}
+            <div className="mt-1 text-sm font-semibold text-ink">
+              One machine interface into the whole flow
+            </div>
+          </div>
+
+          <div className="space-y-3 px-6 py-6">
+            {ARCHITECTURE.layers.map((layer, li) => (
+              <div key={layer.h}>
+                {li > 0 && (
+                  <div className="flex justify-center py-1 text-accent">
+                    <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5">
+                      <path d="M9 0v14M4 10l5 5 5-5" />
+                    </svg>
+                  </div>
+                )}
+                <div className="rounded-xl border border-border bg-gradient-to-br from-white/80 to-surface-soft p-4 shadow-[0_8px_20px_-14px_rgba(15,23,42,0.35)]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-2">
+                      <span className="flex h-6 w-6 items-center justify-center rounded-md bg-accent text-[10px] font-bold text-white">
+                        {String(li + 1).padStart(2, "0")}
+                      </span>
+                      <span className="text-sm font-bold tracking-tight text-ink">{layer.h}</span>
+                    </span>
+                    <span className="rounded-full border border-accent/20 bg-accent-soft px-2.5 py-0.5 text-[10px] font-medium text-accent">
+                      {layer.items.length} component{layer.items.length === 1 ? "" : "s"}
+                    </span>
+                  </div>
+                  <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                    {layer.items.map((it) => (
+                      <div key={it.name} className="rounded-lg border border-border bg-white/70 p-3">
+                        <div className="text-sm font-semibold text-ink">{it.name}</div>
+                        <div className="mt-0.5 text-xs text-muted">{it.note}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          {ARCHITECTURE.guarantees.map((g) => (
-            <div key={g.title} className="rounded-lg border border-border bg-surface p-4">
-              <h3 className="text-sm font-semibold text-ink">{g.title}</h3>
-              <p className="mt-1 text-sm leading-relaxed text-muted">{g.desc}</p>
+
+        <div className="mt-6 grid gap-3 sm:grid-cols-2">
+          {ARCHITECTURE.guarantees.map((g, gi) => (
+            <div
+              key={g.title}
+              className="rounded-xl border border-border bg-gradient-to-br from-white/80 to-surface p-5 shadow-[0_10px_26px_-18px_rgba(15,23,42,0.4)]"
+            >
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-xs font-bold text-accent">
+                  {String(gi + 1).padStart(2, "0")}
+                </span>
+                <h3 className="text-sm font-semibold text-ink">{g.title}</h3>
+              </div>
+              <p className="mt-2 text-sm leading-relaxed text-muted">{g.desc}</p>
             </div>
           ))}
         </div>
