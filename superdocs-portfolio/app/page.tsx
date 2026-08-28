@@ -36,7 +36,7 @@ const BUILDS = [
     system:
       "An operator handout and a supervisor handout differ in content, not just the title. Each pack ships a quiz, a read-and-understand attestation with the revision number, and PDF export per role.",
     pipeline: ["Diff", "Delta", "Role packet", "Attestation"],
-    links: [{ label: "How to test", href: "#builds" }],
+    links: [{ label: "Run the live demo", href: "/task2" }],
   },
   {
     num: "03",
@@ -48,7 +48,7 @@ const BUILDS = [
     system:
       "Topic-agnostic: it supplies the report-writing behavior, not any one industry's template. Exposes both MCP tools and REST endpoints, with deterministic or LLM-backed structuring.",
     pipeline: ["Research", "Structure", "Headings", "Export"],
-    links: [{ label: "How to test", href: "#builds" }],
+    links: [{ label: "Run the live demo", href: "/task2" }],
   },
   {
     num: "04",
@@ -158,8 +158,8 @@ const PRINCIPLES = [
 ];
 
 const PROOF = [
-  { num: "01", label: "Task 1 · Agentic System", desc: "Agentic document intelligence: extraction, evidence grounding, rules, human gate.", href: "https://github.com/Abhay-SKulkarni123/SuperDocs", external: true, sub: "Open the source" },
-  { num: "02", label: "Task 2 · Builds on SuperDocs", desc: "SOP training packet generator + report-writer MCP skill, code complete.", href: "https://github.com/Abhay-SKulkarni123/SuperDocs/tree/main/backend", external: true, sub: "Open the source" },
+  { num: "01", label: "Task 1 · Agentic System", desc: "Agentic document intelligence: extraction, evidence grounding, rules, human gate. Open the deployed app to run a live analysis.", href: "https://docktask-abhay.vercel.app/", source: "https://github.com/Abhay-SKulkarni123/SuperDocs", external: true, sub: "Open the live app" },
+  { num: "02", label: "Task 2 · Builds on SuperDocs", desc: "SOP training packet generator + report-writer skill. Run both live against the deployed API.", href: "/task2", external: false, sub: "Open the live demo", source: "https://github.com/Abhay-SKulkarni123/SuperDocs/tree/main/backend" },
   { num: "03", label: "Task 3 · Use Cases", desc: "Ten real-world use cases with named buyer companies, grounded in the system.", href: "/use-cases", external: false, sub: "Open the write-up" },
   { num: "04", label: "Task 4 · Submission", desc: "One-page write-up, architecture, and submission deliverables.", href: "https://github.com/Abhay-SKulkarni123/SuperDocs", external: true, sub: "Open the repo" },
 ];
@@ -639,32 +639,49 @@ export default function Home() {
         </SectionDesc>
         <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {PROOF.map((item) => (
-            <a
+            <div
               key={item.label}
-              href={item.href}
-              target={item.external ? "_blank" : undefined}
-              rel={item.external ? "noopener noreferrer" : undefined}
               className="group flex flex-col rounded-2xl border border-white/70 bg-white/70 p-6 shadow-[0_10px_30px_-18px_rgba(15,23,42,0.35)] backdrop-blur-sm transition-all hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-[0_22px_50px_-24px_rgba(37,99,235,0.4)]"
             >
-              <div className="flex items-center justify-between">
-                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent-soft text-sm font-bold text-accent">
-                  {item.num}
+              <a
+                href={item.href}
+                target={item.external ? "_blank" : undefined}
+                rel={item.external ? "noopener noreferrer" : undefined}
+                className="flex flex-1 flex-col"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent-soft text-sm font-bold text-accent">
+                    {item.num}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-accent/20 bg-accent-soft px-2.5 py-0.5 text-[10px] font-medium text-accent">
+                    Link
+                  </span>
+                </div>
+                <h3 className="mt-4 text-sm font-semibold text-ink">{item.label}</h3>
+                <p className="mt-2 flex-1 text-xs leading-relaxed text-muted">
+                  {item.desc}
+                </p>
+                <span className="mt-4 inline-flex items-center justify-between gap-1.5 text-xs font-medium text-accent">
+                  <span>{item.sub}</span>
+                  <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="transition-transform group-hover:translate-x-0.5">
+                    <path d="M4 10L10 4M10 4H5M10 4V9" />
+                  </svg>
                 </span>
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-accent/20 bg-accent-soft px-2.5 py-0.5 text-[10px] font-medium text-accent">
-                  Link
-                </span>
-              </div>
-              <h3 className="mt-4 text-sm font-semibold text-ink">{item.label}</h3>
-              <p className="mt-2 flex-1 text-xs leading-relaxed text-muted">
-                {item.desc}
-              </p>
-              <span className="mt-4 inline-flex items-center justify-between gap-1.5 text-xs font-medium text-accent">
-                <span>{item.sub}</span>
-                <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="transition-transform group-hover:translate-x-0.5">
-                  <path d="M4 10L10 4M10 4H5M10 4V9" />
-                </svg>
-              </span>
-            </a>
+              </a>
+              {item.source && (
+                <a
+                  href={item.source}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-3 inline-flex items-center gap-1.5 border-t border-border pt-3 text-[11px] font-medium text-muted transition-colors hover:text-accent"
+                >
+                  <svg width="11" height="11" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                    <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z" />
+                  </svg>
+                  Source · GitHub
+                </a>
+              )}
+            </div>
           ))}
         </div>
       </Section>
