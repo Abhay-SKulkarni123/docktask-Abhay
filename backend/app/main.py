@@ -51,6 +51,13 @@ async def health_check() -> dict[str, str]:
         "database": "connected" if database_healthy else "unavailable",
     }
 
+@app.get("/")
+def root():
+    return {
+        "name": "SuperDocs API",
+        "status": "running"
+    }
+
 
 @app.get("/debug/keys")
 async def debug_keys() -> dict:
