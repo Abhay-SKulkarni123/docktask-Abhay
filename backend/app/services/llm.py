@@ -127,6 +127,50 @@ def _provider_config() -> tuple[str, str, bool, str]:
     return "", "", False, env_model or "gpt-4o-mini"
 
 
+# Fallback embedding model used when an embedding provider is configured but
+# no EMBEDDING_MODEL is supplied. Matches OpenAI's default and the dimension
+# the DB vector column is created at (EMBEDDING_MODEL_DIM = 1536).
+_EMBEDDING_MODEL_FALLBACK = "text-embedding-3-small"
+
+
+def _real(value: Any) -> str:
+    """Return ``value`` only if it is a non-empty string."""
+    return value if isinstance(value, str) and value else ""
+
+
+def _embedding_provider_config() -> tuple[str, str, str]:
+    """
+    Resolve (api_key, base_url, model) for the EMBEDDINGS provider.
+
+    Precedence:
+      1. Explicit EMBEDDING_API_KEY/EMBEDDING_BASE_URL/EMBEDDING_MODEL.
+      2. The chat provider IF it is known to serve OpenAI-compatible text
+         embeddings (OpenAI or GitHub Copilot backend).
+      3. Otherwise an empty tuple -> embeddings unavailable -> graceful
+         fallback (callers degrade instead of failing the run).
+    """
+    embed_key = _real(settings.embedding_api_key)
+    embed_base = _real(settings.embedding_base_url)
+    embed_model = _real(settings.embedding_model) or _EMBEDDING_MODEL_FALLBACK
+
+    if embed_key:
+        return embed_key, embed_base, embed_model
+
+    # No dedicated embedding key. Reuse the chat provider only if it is an
+    # embeddings-capable backend (OpenAI or Copilot). Providers like Groq do
+    # NOT serve text embeddings, so embeddings are intentionally unavailable.
+    _, base_url, use_copilot, _ = _provider_config()
+    if use_copilot:
+        return _copilot_token() or "", "https://api.githubcopilot.com", embed_model
+    if "groq" in base_url.lower():
+        return "", "", ""
+    # OpenAI chat base (or empty default) -> OpenAI embeddings.
+    openai_key = _real(settings.openai_api_key)
+    if openai_key:
+        return openai_key, "", embed_model
+    return "", "", ""
+
+
 def _is_retryable_llm_error(exception: BaseException) -> bool:
     """
     Determine whether an LLM provider error is retryable.
@@ -244,14 +288,40 @@ class _OpenAIClient:
         messages: list[dict[str, str]],
         temperature: float = 0.2,
         max_tokens: int = 4000,
+        json_mode: bool = False,
     ) -> LLMResult:
-        """Send a chat completion request to OpenAI."""
-        response = self._client.chat.completions.create(
-            model=self._model,
-            messages=messages,
-            temperature=temperature,
-            max_tokens=max_tokens,
-        )
+        """Send a chat completion request to OpenAI.
+
+        When ``json_mode`` is True the model is asked (via
+        ``response_format``) to return strict JSON, and the response is
+        normalized with :func:`parse_json_response`. Providers/models that do
+        not support ``response_format`` are retried once without it rather
+        than failing.
+        """
+        try:
+            response = self._client.chat.completions.create(
+                model=self._model,
+                messages=messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                **(
+                    {"response_format": {"type": "json_object"}}
+                    if json_mode
+                    else {}
+                ),
+            )
+        except Exception:
+            if not json_mode:
+                raise
+            # JSON mode may be unsupported by this provider/model. Retry the
+            # same request without response_format and let the caller's robust
+            # parser handle any non-strict output.
+            response = self._client.chat.completions.create(
+                model=self._model,
+                messages=messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+            )
 
         choice = response.choices[0]
         text = choice.message.content or ""
@@ -282,8 +352,35 @@ class _OpenAIClient:
     )
     def embed(self, texts: list[str]) -> list[list[float]]:
         """Generate embeddings for a list of texts."""
+        embed_key, embed_base, embed_model = _embedding_provider_config()
+        if not embed_key:
+            raise RuntimeError(
+                "No embedding provider is configured. The active chat "
+                "provider does not serve text embeddings (e.g. Groq). Set "
+                "EMBEDDING_API_KEY/EMBEDDING_BASE_URL/EMBEDDING_MODEL, or use "
+                "an embeddings-capable chat provider (OpenAI/Copilot)."
+            )
+
+        # A dedicated embedding provider (different endpoint/key/model) is
+        # configured - build an embedding-specific client rather than reusing
+        # the chat provider's client (which may point at Groq).
+        if _real(settings.embedding_api_key):
+            import openai as _openai
+
+            client = _openai.OpenAI(
+                api_key=embed_key,
+                base_url=embed_base or None,
+            )
+            response = client.embeddings.create(
+                model=embed_model or _EMBEDDING_MODEL_FALLBACK,
+                input=texts,
+            )
+            return [item.embedding for item in response.data]
+
+        # Otherwise reuse this chat provider's embeddings endpoint (OpenAI or
+        # GitHub Copilot). This path is also what the unit tests exercise.
         response = self._client.embeddings.create(
-            model=os.getenv("OPENAI_EMBEDDING_MODEL", "text-embedding-3-small"),
+            model=embed_model or _EMBEDDING_MODEL_FALLBACK,
             input=texts,
         )
         return [item.embedding for item in response.data]
@@ -315,6 +412,7 @@ class _DeterministicClient:
         messages: list[dict[str, str]],
         temperature: float = 0.2,
         max_tokens: int = 4000,
+        json_mode: bool = False,
     ) -> LLMResult:
         """Produce a deterministic response based on the last user message."""
         # Find the last user message
@@ -514,3 +612,92 @@ def is_llm_available() -> bool:
         or bool(settings.llm_api_key)
         or bool(_copilot_token())
     )
+
+
+def parse_json_response(text: str) -> dict[str, Any] | None:
+    """
+    Robustly parse a JSON object out of an LLM response.
+
+    Tolerates markdown code fences, surrounding prose, leading/trailing
+    whitespace, and trailing commas. Returns ``None`` when no valid JSON
+    object can be extracted. Unlike a bare ``json.loads`` this does not
+    blindly accept malformed JSON, but it does recover from the common
+    failure mode where an instruction-following model wraps output in
+    ```json ... ``` fences or appends commentary.
+    """
+    if not text or not isinstance(text, str):
+        return None
+
+    stripped = text.strip()
+    # Strip a single markdown code fence block, if present.
+    if stripped.startswith("```"):
+        # Find the first line and remove it; then strip a trailing fence.
+        lines = stripped.split("\n")
+        if lines and lines[0].strip().lstrip("`").strip():
+            # ````json```` or ```` ``` ```` opener
+            stripped = "\n".join(lines[1:])
+        else:
+            stripped = stripped
+        if stripped.rstrip().endswith("```"):
+            stripped = stripped.rstrip()[:-3].rstrip()
+
+    # Otherwise, extract the outermost {...} block.
+    start = stripped.find("{")
+    if start == -1:
+        return None
+    # Find the matching close brace accounting for nesting.
+    depth = 0
+    end = -1
+    in_string = False
+    escape = False
+    for i in range(start, len(stripped)):
+        ch = stripped[i]
+        if in_string:
+            if escape:
+                escape = False
+            elif ch == "\\":
+                escape = True
+            elif ch == '"':
+                in_string = False
+            continue
+        if ch == '"':
+            in_string = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                end = i
+                break
+    if end == -1:
+        return None
+
+    candidate = stripped[start : end + 1]
+    try:
+        data = json.loads(candidate)
+    except (json.JSONDecodeError, ValueError):
+        # Retry: strip trailing commas, which some models emit.
+        import re
+
+        cleaned = re.sub(r",\s*([}\]])", r"\1", candidate)
+        try:
+            data = json.loads(cleaned)
+        except (json.JSONDecodeError, ValueError):
+            return None
+
+    if isinstance(data, dict):
+        return data
+    return None
+
+
+def embeddings_available() -> bool:
+    """
+    Check whether a real embeddings backend is configured.
+
+    True when a dedicated EMBEDDING_* provider is configured, or when the
+    active chat provider is known to serve OpenAI-compatible text embeddings
+    (OpenAI or GitHub Copilot). Providers like Groq that do not serve text
+    embeddings report unavailable so callers degrade gracefully.
+    """
+    api_key, _, _ = _embedding_provider_config()
+    return bool(api_key)

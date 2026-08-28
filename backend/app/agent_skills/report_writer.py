@@ -33,7 +33,7 @@ from backend.app.services.superdocs_client import (
     SuperDocsError,
     get_superdocs_client,
 )
-from backend.app.services.llm import get_llm_client, is_llm_available
+from backend.app.services.llm import get_llm_client, is_llm_available, parse_json_response
 
 logger = logging.getLogger(__name__)
 
@@ -229,13 +229,11 @@ Research text:
         ],
         temperature=0.1,
         max_tokens=4000,
+        json_mode=True,
     )
 
-    import json
-
-    try:
-        data = json.loads(result.text)
-    except json.JSONDecodeError:
+    data = parse_json_response(result.text)
+    if data is None:
         logger.warning("LLM returned invalid JSON, using deterministic fallback")
         return _deterministic_structure(research_text, title)
 

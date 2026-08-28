@@ -8,11 +8,10 @@ when no LLM API key is configured, so the system is always functional.
 
 from __future__ import annotations
 
-import json
 import logging
 import re
 
-from backend.app.services.llm import get_llm_client, is_llm_available
+from backend.app.services.llm import get_llm_client, is_llm_available, parse_json_response
 
 logger = logging.getLogger(__name__)
 
@@ -85,12 +84,16 @@ Document text:
         ],
         temperature=0.1,
         max_tokens=4000,
+        json_mode=True,
     )
 
-    try:
-        data = json.loads(result.text)
-    except json.JSONDecodeError as exc:
-        logger.warning("LLM returned invalid JSON, falling back to deterministic: %s", exc)
+    data = parse_json_response(result.text)
+    if data is None:
+        logger.warning(
+            "LLM returned invalid/unparseable JSON, falling back to "
+            "deterministic: %r",
+            (result.text or "")[:200],
+        )
         return _deterministic_analysis(text)
 
     # Ensure required fields exist

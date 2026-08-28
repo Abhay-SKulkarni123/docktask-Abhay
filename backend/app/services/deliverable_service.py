@@ -20,6 +20,7 @@ from backend.app.models.deliverable import Deliverable
 from backend.app.models.document import Document
 from backend.app.models.evidence import Evidence
 from backend.app.models.run import Run
+from backend.app.core.config import settings
 from backend.app.services.llm import get_llm_client, is_llm_available
 
 logger = logging.getLogger(__name__)
@@ -130,21 +131,37 @@ def _llm_deliverable(
     """
     client = get_llm_client()
 
+    # Bound context size so the prompt stays within provider token-rate limits
+    # (e.g. Groq free tier 8000 TPM). Cap the number of evidence items and
+    # truncate excerpts/summaries rather than sending everything verbatim.
+    max_evidence = max(1, settings.deliverable_max_evidence)
+    max_excerpt = max(1, settings.deliverable_max_excerpt_chars)
+    max_summary = max(1, settings.deliverable_max_summary_chars)
+    max_tokens = max(256, settings.deliverable_max_tokens)
+
+    evidence_slice = evidence[:max_evidence]
+
     # Build the evidence context
+    def _truncate(value: str, limit: int) -> str:
+        value = (value or "").strip()
+        if len(value) <= limit:
+            return value
+        return value[:limit].rstrip() + "…"
+
     evidence_context = "\n\n".join(
-        f"[Evidence {i+1}] Claim: {item.claim}\n"
-        f"Excerpt: {item.excerpt}\n"
+        f"[Evidence {i+1}] Claim: {_truncate(item.claim, max_excerpt)}\n"
+        f"Excerpt: {_truncate(item.excerpt, max_excerpt)}\n"
         f"Document ID: {item.document_id}"
-        for i, item in enumerate(evidence)
+        for i, item in enumerate(evidence_slice)
     )
 
     document_summaries = "\n\n".join(
-        f"Document: {doc.filename}\nSummary: {doc.summary or 'N/A'}"
+        f"Document: {doc.filename}\nSummary: {_truncate(doc.summary or 'N/A', max_summary)}"
         for doc in documents
     )
 
     prompt = f"""
-You are a document analysis assistant. Based on the following evidence items
+You are a document analysis assistant. Based on the evidence items below
 extracted from a set of related documents, produce a structured report.
 
 The report should include:
@@ -184,7 +201,7 @@ evidence item supports each finding, where N is the evidence number.
             {"role": "user", "content": prompt},
         ],
         temperature=0.1,
-        max_tokens=8000,
+        max_tokens=max_tokens,
     )
 
     content = result.text

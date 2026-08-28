@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from backend.app.models.document import Document
 from backend.app.services.llm import (
     EMBEDDING_MODEL_DIM,
+    embeddings_available,
     get_llm_client,
     is_llm_available,
 )
@@ -49,6 +50,12 @@ class VectorStore:
             return result.fetchone() is not None
         except Exception:
             return False
+
+    def _has_embeddings_backend(self) -> bool:
+        """True when an LLM is available AND an embeddings-capable provider is
+        configured. Providers like Groq serve chat but not text embeddings, so
+        ``is_llm_available()`` alone is insufficient."""
+        return bool(is_llm_available() and embeddings_available())
 
     def _ensure_vector_column(self) -> None:
         """Ensure the documents table has a vector column of the right dims."""
@@ -108,12 +115,24 @@ class VectorStore:
 
     def embed_text(self, text: str) -> list[float]:
         """Generate an embedding for a single text."""
+        if not self._has_embeddings_backend():
+            raise RuntimeError(
+                "No embeddings backend is configured. Set EMBEDDING_API_KEY/ "
+                "EMBEDDING_BASE_URL/EMBEDDING_MODEL, or use an "
+                "embeddings-capable chat provider (OpenAI/Copilot)."
+            )
         client = get_llm_client()
         embeddings = client.embed([text])
         return embeddings[0]
 
     def embed_documents(self, documents: list[Document]) -> list[list[float]]:
         """Generate embeddings for multiple documents."""
+        if not self._has_embeddings_backend():
+            raise RuntimeError(
+                "No embeddings backend is configured. Set EMBEDDING_API_KEY/ "
+                "EMBEDDING_BASE_URL/EMBEDDING_MODEL, or use an "
+                "embeddings-capable chat provider (OpenAI/Copilot)."
+            )
         client = get_llm_client()
         texts = [
             doc.extracted_text or doc.summary or ""
@@ -124,6 +143,17 @@ class VectorStore:
     def index_document(self, document: Document) -> None:
         """Index a single document's embedding."""
         if not document.extracted_text:
+            return
+
+        # No usable embeddings backend (e.g. Groq chat without a dedicated
+        # EMBEDDING_* provider). Skip semantic indexing gracefully so the run
+        # still completes instead of failing on a 404/permission error.
+        if not self._has_embeddings_backend():
+            logger.info(
+                "Skipping vector indexing for document %s: no embeddings "
+                "backend configured",
+                document.id,
+            )
             return
 
         self._ensure_vector_column()
@@ -184,7 +214,7 @@ class VectorStore:
 
         Returns a list of (document, similarity_score) tuples.
         """
-        if not self._use_pgvector:
+        if not self._use_pgvector or not self._has_embeddings_backend():
             return self._similarity_search_fallback(query, run_id, limit)
 
         self._ensure_vector_column()
@@ -258,4 +288,4 @@ class VectorStore:
 
     def is_available(self) -> bool:
         """Check if vector search is available."""
-        return self._use_pgvector or is_llm_available()
+        return self._use_pgvector or self._has_embeddings_backend()

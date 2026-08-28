@@ -26,10 +26,29 @@ class Settings(BaseSettings):
     # frontend host). Defaults to the local dev pair.
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
-    # Generic OpenAI-compatible provider (LM Studio, Groq, OpenRouter, etc.)
-    # Used when openai_api_key is empty. llm_base_url defaults to OpenAI.
+    # Generic OpenAI-compatible provider for CHAT/analysis (LM Studio, Groq,
+    # OpenRouter, etc.). Used when openai_api_key is empty. llm_base_url
+    # defaults to OpenAI.
     llm_base_url: str = ""
     llm_api_key: str = ""
+
+    # Optional DEDICATED embeddings provider. Chat and embeddings can be
+    # routed to independent OpenAI-compatible endpoints (e.g. chat on Groq
+    # + embeddings on OpenAI/other). When EMBEDDING_API_KEY is empty, the
+    # chat provider is reused for embeddings IF it is known to serve OpenAI
+    # text embeddings (OpenAI or GitHub Copilot); providers like Groq that
+    # do NOT serve text embeddings fall back gracefully instead of failing.
+    embedding_api_key: str = ""
+    embedding_base_url: str = ""
+    embedding_model: str = "text-embedding-3-small"
+
+    # Deliverable generation context/token controls. These limit how much
+    # evidence and how many output tokens the deliverable LLM prompt can use,
+    # keeping requests comfortably within provider token-rate limits.
+    deliverable_max_evidence: int = 25
+    deliverable_max_excerpt_chars: int = 300
+    deliverable_max_summary_chars: int = 300
+    deliverable_max_tokens: int = 2500
 
     model_config = SettingsConfigDict(
         env_file=".env",
