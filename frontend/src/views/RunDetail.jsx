@@ -973,6 +973,10 @@ function DeliverableTab({
     seenEvidence.add(key);
     evidenceLinks.push(link);
   }
+  // Only render links we can actually resolve to a loaded evidence item. This
+  // prevents the section from showing raw/internal evidence UUIDs when the
+  // corresponding record isn't present.
+  const traceable = evidenceLinks.filter((link) => evidenceById.has(link.evidence_id));
 
   const handleCopy = async () => {
     try {
@@ -1060,7 +1064,7 @@ function DeliverableTab({
             </div>
           )}
 
-          {evidenceLinks.length > 0 && (
+          {traceable.length > 0 && (
             <div className="report-evidence">
               <div className="report-sec-title">Traceability</div>
               <p className="report-sec-desc">
@@ -1068,7 +1072,7 @@ function DeliverableTab({
                 your documents.
               </p>
               <div className="trace-list">
-                {evidenceLinks.map((link, i) => {
+                {traceable.map((link, i) => {
                   const item = evidenceById.get(link.evidence_id);
                   const sourceDoc = item
                     ? documents.find((d) => d.id === item.document_id)
@@ -1076,27 +1080,19 @@ function DeliverableTab({
                   return (
                     <div key={i} className="trace-item">
                       <div className="trace-claim">{link.claim}</div>
-                      {item ? (
-                        <button
-                          className="trace-evidence"
-                          type="button"
-                          onClick={onReview}
-                        >
-                          <span className="trace-evidence-excerpt">{item.excerpt}</span>
-                          <span className="trace-evidence-src">
-                            {sourceDoc?.filename || `Document ${String(item.document_id).split("-")[0]}`}
-                            {item.start_offset != null
-                              ? ` · ${item.start_offset}–${item.end_offset}`
-                              : ""}
-                          </span>
-                        </button>
-                      ) : (
-                        <div className="trace-evidence">
-                          <span className="trace-evidence-src">
-                            Evidence {String(link.evidence_id).split("-")[0]}
-                          </span>
-                        </div>
-                      )}
+                      <button
+                        className="trace-evidence"
+                        type="button"
+                        onClick={onReview}
+                      >
+                        <span className="trace-evidence-excerpt">{item.excerpt}</span>
+                        <span className="trace-evidence-src">
+                          {sourceDoc?.filename || `Document ${String(item.document_id).split("-")[0]}`}
+                          {item.start_offset != null
+                            ? ` · ${item.start_offset}–${item.end_offset}`
+                            : ""}
+                        </span>
+                      </button>
                     </div>
                   );
                 })}

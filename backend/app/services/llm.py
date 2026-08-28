@@ -836,18 +836,17 @@ def _repair_markdown_tables(text: str) -> str:
                 j += 1
             nxt = lines[j] if j < n else ""
             if _is_table_like(nxt) or _is_table_delimiter(nxt):
-                # A table block starts at line i. Emit header + delimiter, then
+                # A table block starts at line i. Emit the header plus a
+                # canonical delimiter matching the header's column count, then
                 # emit the body rows verbatim (never re-treat them as headers).
-                block = [line]
+                # The delimiter is ALWAYS rebuilt so column alignment/width
+                # variants (plain "---", ":---", ":---:", stray widths) resolve
+                # to one consistent row the renderer recognizes.
+                block = [line, _make_table_delimiter(header_cols)]
                 if _is_table_delimiter(nxt):
-                    if len(_split_table_cells(nxt)) == header_cols:
-                        block.append(nxt)
-                    else:
-                        block.append(_make_table_delimiter(header_cols))
-                    i = j + 1
+                    i = j + 1  # skip the original delimiter row
                 else:
-                    block.append(_make_table_delimiter(header_cols))
-                    i = j
+                    i = j  # header consumed, body rows start at j
                 while i < n and _is_table_like(lines[i]) and not _is_table_delimiter(lines[i]):
                     block.append(lines[i])
                     i += 1

@@ -137,7 +137,30 @@ This policy (TRV-2026-01) becomes effective on August 1, 2026. [EVIDENCE:1]
             "| 1 | Title | [EVIDENCE:1] |\n"
         )
         out = sanitize_llm_report(raw)
-        assert "|---|---|---|" in out
+        # Header preserved and the delimiter is canonical and width-correct.
+        header_line = "| Finding | Claim / Statement | Supporting Evidence |"
+        assert header_line in out
+        lines = out.split("\n")
+        delim = lines[lines.index(header_line) + 1]
+        assert delim == "| --- | --- | --- |"
+        assert "| 1 | Title | [EVIDENCE:1] |" in out
+
+    def test_aligned_delimiter_canonicalized(self) -> None:
+        """Left/id-centered alignment delimiters resolve to a plain width-correct row."""
+        raw = (
+            "# Report\n"
+            "## Evidence Register\n"
+            "| Evidence ID | Description | Supported Findings |\n"
+            "| :--- | :---: | ---: |\n"
+            "| [EVIDENCE:1] | Excerpt text | Policy Identification |\n"
+        )
+        out = sanitize_llm_report(raw)
+        header_line = "| Evidence ID | Description | Supported Findings |"
+        assert header_line in out
+        lines = out.split("\n")
+        delim = lines[lines.index(header_line) + 1]
+        assert delim == "| --- | --- | --- |"
+        assert "| [EVIDENCE:1] | Excerpt text | Policy Identification |" in out
 
     def test_none_input_returns_empty(self) -> None:
         assert sanitize_llm_report(None) == ""
