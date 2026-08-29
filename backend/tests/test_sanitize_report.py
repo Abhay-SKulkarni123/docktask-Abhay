@@ -495,6 +495,28 @@ This policy (TRV-2026-01) becomes effective on August 1, 2026. [EVIDENCE:1]
         assert "```" not in out
         assert out == self._report().rstrip("\n")
 
+    def test_bulleted_self_review_heading_stripped(self) -> None:
+        """A '- Final Check:' bullet heading + trailing Q&A block is removed."""
+        raw = self._report() + (
+            "\n- Final Check:\n"
+            "Does the output start with #? Yes.\n"
+            "Are markers present? Yes.\n"
+            "Is it Markdown? Yes.\n"
+            "Is it just the report? Yes.\n"
+        )
+        out = sanitize_llm_report(raw)
+        assert "Final Check" not in out
+        assert "Does the output" not in out
+        assert "Is it just the report" not in out
+        assert out.rstrip().endswith("| [EVIDENCE:1] | policy.txt | owner, approval |")
+
+    def test_single_trailing_checklist_line_stripped(self) -> None:
+        """A lone trailing self-check Q&A line is removed (not just runs >= 2)."""
+        raw = self._report() + "\nDoes the output start with #? Yes.\n"
+        out = sanitize_llm_report(raw)
+        assert out.rstrip().endswith("| [EVIDENCE:1] | policy.txt | owner, approval |")
+        assert "Does the output" not in out
+
 
 class TestDeliverableUsesSanitizer:
     def test_llm_deliverable_sanitizes_output(self, monkeypatch) -> None:

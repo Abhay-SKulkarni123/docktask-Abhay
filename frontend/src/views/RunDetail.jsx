@@ -1141,7 +1141,7 @@ function DeliverableTab({
 // report (e.g. "Final Review:", "Output Review:", self/quality checklists).
 // Anchored compound phrases so legitimate headings that merely CONTAIN
 // "verification"/"review" (e.g. "Verification of Claims") are never removed.
-const SELF_REVIEW_HEADING_RE = /^\s*(?:#{1,6}\s*)?(?:final[\s-]*!?review|final\s+checks?|final\s+checklist|final\s+self[\s-]review|output[\s-]review|output\s+checks?|self[\s-]review|self[\s-]assessment|quality\s+(?:review|check|audit)|review\s+checklist|final\s+quality\s+check|final\s+verification\s+checklist|draft[\s-]checklist|output\s+verification|response\s+verification|verification\s+checklist)\s*:?\s*$/i;
+const SELF_REVIEW_HEADING_RE = /^\s*(?:#{1,6}\s*)?(?:[*\-+>]\s*)?(?:final[\s-]*!?review|final\s+checks?|final\s+checklist|final\s+self[\s-]review|output[\s-]review|output\s+checks?|self[\s-]review|self[\s-]assessment|quality\s+(?:review|check|audit)|review\s+checklist|final\s+quality\s+check|final\s+verification\s+checklist|draft[\s-]checklist|output\s+verification|response\s+verification|verification\s+checklist)\s*:?\s*$/i;
 
 // Self-audit Q&A checklist lines such as "Does it start with #? Yes.".
 const CHKLIST_RE = /^\s*(?:[*\-+>]\s*|\d+[.)]\s*)?\*?\s*(?:does|is|are|was|were|did|has|have|can|should|will|would|must)\b.*\?\s*(?:yes|no|true|false|n\/?a)[.!]?\s*\*?\s*$/i;
@@ -1299,7 +1299,7 @@ function stripReasoningBlock(text) {
       end = j - 1;
     } else break;
   }
-  if (removed >= 2 && end <= out.length - 1) {
+  if (removed >= 1 && end <= out.length - 1) {
     out.splice(end, out.length - end);
   }
 

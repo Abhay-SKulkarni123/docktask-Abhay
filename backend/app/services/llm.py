@@ -770,7 +770,7 @@ _INTROSPECT_RE = re.compile(
 # heading that merely CONTAINS "verification" or "review" (e.g. "Verification
 # of Claims", "Peer Review Summary") is never removed.
 _SELF_REVIEW_HEADING_RE = re.compile(
-    r"^\s*(?:#{1,6}\s*)?(?:"
+    r"^\s*(?:#{1,6}\s*)?(?:[*\-+>]\s*)?(?:"
     r"final[\s-]*!?review|final\s+checks?|final\s+checklist|final\s+self[\s-]review|"
     r"output[\s-]review|output\s+checks?|self[\s-]review|self[\s-]assessment|"
     r"quality\s+(?:review|check|audit)|review\s+checklist|final\s+quality\s+check|"
@@ -1079,7 +1079,9 @@ def _strip_trailing_checklist(text: str) -> str:
     Drop a trailing run of self-audit checklist Q&A lines (allowing blank
     lines between) even when they lack an explicit heading. Deferred until
     every real report heading has been preserved, so only genuine trailing
-    commentary is removed.
+    commentary is removed. Even a single trailing self-check line (e.g.
+    "Does the output start with #? Yes.") is removed, since that pattern is
+    never part of a real deliverable.
     """
     lines = text.split("\n")
     end = len(lines)
@@ -1096,7 +1098,7 @@ def _strip_trailing_checklist(text: str) -> str:
             end = j - 1
         else:
             break
-    if removed >= 2 and end <= len(lines) - 1:
+    if removed >= 1 and end <= len(lines) - 1:
         return "\n".join(lines[:end]).rstrip()
     return text
 
