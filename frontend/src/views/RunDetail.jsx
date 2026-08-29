@@ -1132,56 +1132,180 @@ function DeliverableTab({
 //     "Final Output Generation: ...", "Final check", "Ready",
 //     "Self-Correction", "Deconstruct Requirements".
 // The actual report body is preserved verbatim.
-const META_PROCESS_RE = /^[#>*\s-]*(final\s+output\s+generation|final\s+checks?|ready|self[\s-]correction|verification|output\s+generation|draft[\s-]?section|deconstruct\s+requirements|analyze\s+user\s+input)[\s:,.;-].*$/i;
-const REASONING_TAG_RE = /^\s*(?:<\/?(?:thinking|reasoning|scratchpad)>|\u003cthinking\u003e|<\/thinking>)?\s*(thinking|reasoning|scratchpad|draft|response)\s*:?\s*$/i;
-// Introspective self-eval the model sometimes prepends/appends, e.g.
-// "*Wait, let me check the Evidence Register format.* ..." or "*Result looks solid.*".
+// --- Reasoning / meta-commentary sanitizers ---------------------------------
+// Defense-in-depth layered with the backend sanitizer so a disciplined model
+// can NEVER leak drafting/reasoning into the displayed or copied report, even
+// if the backend content still contains it.
+
+// Exact self-review / self-audit headings a model sometimes APPENDS after the
+// report (e.g. "Final Review:", "Output Review:", self/quality checklists).
+// Anchored compound phrases so legitimate headings that merely CONTAIN
+// "verification"/"review" (e.g. "Verification of Claims") are never removed.
+const SELF_REVIEW_HEADING_RE = /^\s*(?:#{1,6}\s*)?(?:final[\s-]*!?review|final\s+checks?|final\s+checklist|final\s+self[\s-]review|output[\s-]review|output\s+checks?|self[\s-]review|self[\s-]assessment|quality\s+(?:review|check|audit)|review\s+checklist|final\s+quality\s+check|final\s+verification\s+checklist|draft[\s-]checklist|output\s+verification|response\s+verification|verification\s+checklist)\s*:?\s*$/i;
+
+// Self-audit Q&A checklist lines such as "Does it start with #? Yes.".
+const CHKLIST_RE = /^\s*(?:[*\-+>]\s*|\d+[.)]\s*)?\*?\s*(?:does|is|are|was|were|did|has|have|can|should|will|would|must)\b.*\?\s*(?:yes|no|true|false|n\/?a)[.!]?\s*\*?\s*$/i;
+
+// Exact meta-process headings/paragraphs (anchored so real content survives).
+const META_PROCESS_RE = /^[#>*\s-]*(final\s+output\s+generation|output\s+generation|final\s+checks?|ready|self[\s-]correction(?:\s*\/\s*verification)?|verification\s+checklist|deconstruct\s+requirements|analyze\s+user\s+input|draft[\s-]?section|final\s+\[- ]?review)[\s:,.;-].*$/i;
+
+// A reasoning wrapper tag exactly on its own line:  thinking,  response,
+// <thinking>, </thinking>, [THINKING], [/REASONING], etc.
+const REASONING_TAG_RE = /^\s*[<[/]*\s*(?:thinking|reasoning|scratchpad|chain\s*[- ]of[- ]thought|draft|response)\s*[>\]/]*\s*:?\s*$/i;
+
+// A self-contained single-line reasoning wrapper, e.g. "thinking: ...  response".
+const REASONING_INLINE_RE = /^\s*[<[/]*\s*(?:thinking|reasoning|scratchpad|chain\s*[- ]of[- ]thought)[\s:,.\->].*(?:<\/?|\[\/?)?\s*response\s*[>\]/]*\s*$/i;
+
+// Introspective self-eval, e.g. "*Wait, let me check..." or "*Result looks solid.*".
 const INTROSPECT_RE = /^\s*(?:\*\s*)?(?:(?:wait|ok|hmm|so|now)[,!.]?\s+let\s+me\s+(?:check|verify|re-?check|review|confirm)|(?:result|output|draft|draft\s+table|table)\s+looks?\s+(?:solid|good|correct|right|fine|clean)|this\s+(?:looks|seems|is|matches)\s+(?:solid|good|correct|right|fine|consistent|clean|on\s+track)|matches\s+all\s+constraints|final\s+output\s+generation|proceed\s+to\s+generate)/i;
+
+function headingLevel(line) {
+  const m = /^(#{1,6})\s+/.exec(String(line || "").trim());
+  return m ? m[1].length : null;
+}
+
+function titleNorm(line) {
+  const lvl = headingLevel(line);
+  if (lvl !== 1) return null;
+  return String(line).replace(/^#{1,6}\s*/, "").trim().toLowerCase();
+}
 
 function stripReasoningBlock(text) {
   const lines = String(text || "").split("\n");
-  // Drop anything before the first real report heading (leading reasoning,
-  // "Here's a thinking process", meta preamble).
-  let firstRealHeading = -1;
+
+  // 0) Normalize any tab-separated (TSV) block into a pipe table FIRST so a
+  //    legacy-registered Evidence Register with tabs renders as a real table
+  //    instead of raw tab-delimited text.
+  const tsvNormalized = [];
   for (let i = 0; i < lines.length; i += 1) {
-    if (/^#{1,6}\s+/.test(lines[i].trim())) {
-      firstRealHeading = i;
+    const ln = lines[i];
+    const cells = ln.split("\t");
+    if (cells.length >= 2 && cells.every((c) => c.trim() !== "")) {
+      const block = [];
+      let j = i;
+      while (
+        j < lines.length &&
+        lines[j].trim() !== "" &&
+        lines[j].split("\t").length >= 2 &&
+        lines[j].split("\t").every((c) => c.trim() !== "")
+      ) {
+        block.push(lines[j]);
+        j += 1;
+      }
+      if (block.length >= 2) {
+        const hdr = block[0].split("\t").map((c) => c.trim());
+        tsvNormalized.push(`| ${hdr.join(" | ")} |`);
+        tsvNormalized.push(`| ${hdr.map(() => "---").join(" | ")} |`);
+        for (let k = 1; k < block.length; k += 1) {
+          tsvNormalized.push(`| ${block[k].split("\t").map((c) => c.trim()).join(" | ")} |`);
+        }
+        i = j - 1;
+        continue;
+      }
+    }
+    tsvNormalized.push(ln);
+  }
+
+  // 1) Drop any leading meta/reasoning preamble before the first real report
+  //    title (`# ...`). The report IS the deliverable — keep from its title.
+  let firstTitle = -1;
+  for (let i = 0; i < tsvNormalized.length; i += 1) {
+    if (titleNorm(tsvNormalized[i]) !== null) {
+      firstTitle = i;
       break;
     }
   }
-  const from = firstRealHeading > 0 ? firstRealHeading : 0;
-  const keep = lines.slice(from);
+  const body = firstTitle > 0 ? tsvNormalized.slice(firstTitle) : tsvNormalized;
 
-  // Remove stray reasoning-tag lines and meta/introspection lines anywhere in
-  // the report body, then trim trailing blank lines. When a line starts a
-  // meta-process note (e.g. "*Self-Correction on Evidence Register:* ..."),
-  // drop the ENTIRE paragraph (all continuation lines up to the next blank)
-  // because these notes span multiple sentences.
+  // 2) Walk the body dropping reasoning wrapper blocks, stray reasoning-tag
+  //    lines, meta-process lines, introspective lines, and (per paragraph)
+  //    multi-sentence self-correction notes. Also cut a trailing self-review
+  //    block once a real report title already appeared.
   const out = [];
-  for (let i = 0; i < keep.length; i += 1) {
-    const ln = keep[i];
+  let sawTitle = false;
+  for (let i = 0; i < body.length; i += 1) {
+    const ln = body[i];
     const t = ln.trim();
+
+    if (titleNorm(ln) !== null) {
+      out.push(ln);
+      sawTitle = true;
+      continue;
+    }
     if (!t) {
       out.push(ln);
       continue;
     }
+
+    // Multi-line reasoning wrapper:  thinking ...  response / <thinking>...</thinking>.
+    if (/^\s*[<[/]\s*(thinking|reasoning|scratchpad|chain\s*[- ]of[- ]thought|draft|response)/i.test(t)) {
+      let depth = 1;
+      i += 1;
+      while (i < body.length && depth > 0) {
+        const cl = body[i].trim();
+        if (/^\s*[<[/]\s*(thinking|reasoning|scratchpad|chain\s*[- ]of[- ]thought|draft|response)/i.test(cl)) depth += 1;
+        else if (REASONING_TAG_RE.test(cl)) depth -= 1;
+        i += 1;
+      }
+      continue;
+    }
+    if (REASONING_INLINE_RE.test(t)) continue;
+
+    // Stray reasoning-tag line.
+    if (REASONING_TAG_RE.test(t)) continue;
+
     const isMetaStart =
-      REASONING_TAG_RE.test(t) ||
       META_PROCESS_RE.test(ln) ||
       META_PROCESS_RE.test(t) ||
       INTROSPECT_RE.test(ln) ||
       INTROSPECT_RE.test(t);
     if (isMetaStart) {
-      // Consume the rest of the paragraph (up to the next blank line).
       i += 1;
-      while (i < keep.length && keep[i].trim()) {
-        i += 1;
-      }
+      while (i < body.length && body[i].trim()) i += 1;
       continue;
     }
+
+    // Trailing self-review heading AFTER the report: cut it and everything
+    // after (checklist + any duplicated report).
+    if (sawTitle && SELF_REVIEW_HEADING_RE.test(t)) {
+      // Drop this heading + all remaining lines.
+      return out.join("\n").trim();
+    }
+
     out.push(ln);
   }
-  return out.join("\n").trim();
+
+  // 3) Trim a trailing run of bare checklist Q&A lines.
+  let end = out.length;
+  let removed = 0;
+  while (end > 0) {
+    let j = end;
+    while (j > 0 && !out[j - 1].trim()) j -= 1;
+    if (j === 0) break;
+    if (CHKLIST_RE.test(out[j - 1])) {
+      removed += 1;
+      end = j - 1;
+    } else break;
+  }
+  if (removed >= 2 && end <= out.length - 1) {
+    out.splice(end, out.length - end);
+  }
+
+  // 4) Collapse a duplicated report (same "# title" re-appearing later).
+  const finalOut = [];
+  let title = null;
+  for (let i = 0; i < out.length; i += 1) {
+    const tn = titleNorm(out[i]);
+    if (tn !== null) {
+      if (title === tn) break; // repeat of the same title -> stop
+      title = tn;
+    } else if (title !== null && out[i].trim().toLowerCase() === title) {
+      break; // repeated bare title line -> stop
+    }
+    finalOut.push(out[i]);
+  }
+
+  return finalOut.join("\n").trim();
 }
 
 export function MarkdownBlock({ text }) {
