@@ -24,10 +24,12 @@ class Settings(BaseSettings):
 
     # Comma-separated list of allowed CORS origins (for the API + the
     # frontend host). Defaults to the local dev pairs: the Task 1 Vite
-    # frontend (5173) and the Next.js portfolio dev server (3000).
+    # frontend (5173), the Next.js portfolio dev server (3000), and the
+    # deployed Vercel production portfolio (Task 2 live demos).
     cors_origins: str = (
         "http://localhost:5173,http://127.0.0.1:5173,"
-        "http://localhost:3000,http://127.0.0.1:3000"
+        "http://localhost:3000,http://127.0.0.1:3000,"
+        "https://docktask-abhay-portfolio.vercel.app"
     )
 
     # Generic OpenAI-compatible provider for CHAT/analysis (LM Studio, Groq,
