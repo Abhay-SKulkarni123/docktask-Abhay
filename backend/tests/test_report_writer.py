@@ -194,6 +194,57 @@ def test_render_report_empty_findings() -> None:
     assert "## Key Findings" in md
 
 
+def test_deterministic_structure_title_from_heading() -> None:
+    """The title should come from the top-level heading, not a body line."""
+    from backend.app.agent_skills.report_writer import _deterministic_structure
+
+    result = _deterministic_structure(SAMPLE_RESEARCH)
+
+    assert result["title"] == "Market Analysis: Q4 2026"
+
+
+def test_deterministic_structure_findings_strip_markers() -> None:
+    """Findings should not carry leading bullet markers (renderer re-adds them)."""
+    from backend.app.agent_skills.report_writer import _deterministic_structure
+
+    result = _deterministic_structure(SAMPLE_RESEARCH)
+
+    assert result["findings"]
+    assert all(not f.startswith("-") for f in result["findings"])
+    assert any("60%" in f for f in result["findings"])
+
+
+def test_deterministic_structure_summary_excludes_bullets() -> None:
+    """The summary should be leading prose, not bullet findings."""
+    from backend.app.agent_skills.report_writer import _deterministic_structure
+
+    result = _deterministic_structure(SAMPLE_RESEARCH)
+
+    assert "60%" not in result["summary"]
+    assert "15% CAGR" in result["summary"]
+
+
+def test_render_report_single_coherent_document() -> None:
+    """The rendered report must not replay the raw research verbatim, which
+    would make the report appear to be generated twice."""
+    from backend.app.agent_skills.report_writer import (
+        render_report,
+        structure_report,
+    )
+
+    md = render_report(structure_report(SAMPLE_RESEARCH))
+
+    # Title appears once (as the H1).
+    assert md.count("# Market Analysis: Q4 2026") == 1
+    # Findings are single-bulleted, not double-dash.
+    assert "- - " not in md
+    # Executive summary is present and not duplicated back-to-back.
+    assert md.count("## Executive Summary") == 1
+    # Detailed Analysis keeps the non-duplicate source section only.
+    assert "## Detailed Analysis" in md
+    assert "### Competitive Landscape" in md
+
+
 # =========================================================================
 # 3. render_report_with_template
 # =========================================================================
@@ -480,6 +531,26 @@ def test_report_endpoint_report_is_markdown() -> None:
     data = response.json()
     assert "# " in data["report"]
     assert "## " in data["report"]
+
+
+def test_report_endpoint_single_coherent_report() -> None:
+    """The API report should be a single coherent report with no duplicate
+    title/sections and no double-bulleted findings."""
+    client = _client()
+
+    response = client.post(
+        "/report",
+        json={"research_text": SAMPLE_RESEARCH},
+    )
+
+    data = response.json()
+    report = data["report"]
+    # Correct title detected from the source heading.
+    assert data["title"] == "Market Analysis: Q4 2026"
+    # Findings are clean (no leading markers), and the report is not a replay.
+    assert all(not f.startswith("-") for f in data["findings"])
+    assert "- - " not in report
+    assert report.count("# Market Analysis: Q4 2026") == 1
 
 
 # =========================================================================

@@ -114,6 +114,61 @@ TOOLS: list[Tool] = [
 # Report generation logic
 # ---------------------------------------------------------------------------
 
+# Bullet / numbered-list markers to strip from finding text so the renderer
+# can emit a single clean bullet ("- <finding>") instead of double markers
+# ("- - finding").
+_FINDING_MARKER_RE = re.compile(r"^\s*(?:[-*•]|\d{1,3}\.)\s+")
+
+# Section headings in the raw research that are ALREADY surfaced as the report's
+# own title / summary / key findings, so they are not repeated verbatim in the
+# Detailed Analysis section.
+_ALREADY_RENDERED_SECTIONS = {
+    "summary",
+    "executive summary",
+    "key findings",
+    "findings",
+    "conclusion",
+    "next steps",
+}
+
+
+def _clean_finding(line: str) -> str:
+    """Strip a leading bullet/number marker and surrounding whitespace."""
+    cleaned = _FINDING_MARKER_RE.sub("", line).strip()
+    return cleaned or line.strip()
+
+
+def _detect_title(lines: list[str]) -> str | None:
+    """Prefer the first top-level (#) heading, else the first prose line."""
+    for line in lines:
+        stripped = line.strip()
+        m = re.match(r"^#\s+([^#].*)", stripped)
+        if m:
+            return m.group(1).strip()
+    for line in lines:
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#") and not _FINDING_MARKER_RE.match(
+            stripped
+        ):
+            return stripped
+    return None
+
+
+def _detect_summary(lines: list[str]) -> str:
+    """Join the first leading prose lines (before any bullets) into a summary."""
+    parts: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if _FINDING_MARKER_RE.match(stripped):
+            break  # bullets begin the findings list, not the summary
+        parts.append(stripped)
+        if len(parts) >= 3:
+            break
+    return " ".join(parts) if parts else "No summary available."
+
+
 def _deterministic_structure(
     research_text: str,
     title: str | None = None,
@@ -122,36 +177,27 @@ def _deterministic_structure(
     Structure research text into a report without an LLM.
 
     Uses heuristic parsing to identify headings, key points, and
-    findings from the raw text.
+    findings from the raw text. Bullet markers are stripped from
+    findings (the renderer re-adds a single marker) and the title is
+    taken from the source's top-level heading when present, so the
+    emitted report is a single coherent document rather than a replay
+    of the raw research.
     """
     lines = research_text.strip().split("\n")
 
     # Try to extract a title
     if title is None:
-        title = "Research Report"
-        for line in lines[:5]:
-            stripped = line.strip()
-            if stripped and not stripped.startswith("#"):
-                title = stripped
-                break
+        title = _detect_title(lines) or "Research Report"
 
-    # Extract summary (first paragraph or first few lines)
-    summary_lines: list[str] = []
-    for line in lines:
-        stripped = line.strip()
-        if stripped and not stripped.startswith("#"):
-            summary_lines.append(stripped)
-            if len(summary_lines) >= 3:
-                break
+    # Extract summary from the leading prose (not bullets/headings)
+    summary = _detect_summary(lines)
 
-    summary = " ".join(summary_lines) if summary_lines else "No summary available."
-
-    # Extract findings (lines that look like bullet points or numbered items)
+    # Extract findings, stripping the leading bullet/number marker.
     findings: list[str] = []
     for line in lines:
         stripped = line.strip()
         if re.match(r"^[-*•]\s+", stripped) or re.match(r"^\d+\.\s+", stripped):
-            findings.append(stripped)
+            findings.append(_clean_finding(stripped))
 
     # If no findings found, use paragraphs as findings
     if not findings:
@@ -269,6 +315,63 @@ def structure_report(
     return _deterministic_structure(research_text, title)
 
 
+def _render_detailed_analysis(raw: str) -> str:
+    """
+    Build the Detailed Analysis body from the raw research without re-printing
+    the report's own title, summary, or key findings a second time.
+
+    Source sections that map to already-rendered report parts (the H1 title,
+    Summary, Key Findings, etc.) are dropped; the remaining sections keep their
+    heading structure and are cleaned so bullets render as single markers.
+    """
+    if not raw or not raw.strip():
+        return ""
+
+    has_headings = any(line.strip().startswith("#") for line in raw.splitlines())
+    if not has_headings:
+        # No structure to dedupe against — show the research as-is.
+        return raw.strip()
+
+    out: list[str] = []
+    current_heading: str | None = None
+    current_body: list[str] = []
+
+    def flush() -> None:
+        nonlocal current_heading, current_body
+        body = "\n".join(current_body).strip()
+        if current_heading and body:
+            out.append(current_heading)
+            out.append("")
+            out.append(body)
+        current_heading = None
+        current_body = []
+        return None
+
+    for line in raw.splitlines():
+        stripped = line.strip()
+        m = re.match(r"^(#{1,6})\s+(.+?)\s*$", stripped)
+        if m:
+            flush()
+            level = len(m.group(1))
+            heading_text = m.group(2).strip()
+            if level == 1:
+                # H1 is the report title — already shown at the top.
+                current_heading = None
+            elif heading_text.lower() in _ALREADY_RENDERED_SECTIONS:
+                # Confusingly labeled section — already surfaced above.
+                current_heading = None
+            else:
+                current_heading = f"### {heading_text}"
+        elif current_heading is not None:
+            # Keep non-heading lines; strip a leading bullet marker so the
+            # source's bullets still render as clean single bullets.
+            cleaned = _FINDING_MARKER_RE.sub("", stripped) if stripped else ""
+            current_body.append(cleaned)
+    flush()
+
+    return "\n".join(out).strip()
+
+
 def render_report(structured: dict[str, Any]) -> str:
     """Render a structured report as Markdown."""
     lines: list[str] = []
@@ -289,7 +392,7 @@ def render_report(structured: dict[str, Any]) -> str:
 
     lines.append("## Detailed Analysis")
     lines.append("")
-    lines.append(structured.get("raw_research", ""))
+    lines.append(_render_detailed_analysis(structured.get("raw_research", "")))
     lines.append("")
 
     return "\n".join(lines)
