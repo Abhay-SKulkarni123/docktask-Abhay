@@ -356,6 +356,65 @@ This policy (TRV-2026-01) becomes effective on August 1, 2026. [EVIDENCE:1]
         assert "response" not in out
         assert out.startswith("# Analysis of Employee Travel Policy")
 
+    def test_intro_meta_before_title_cropped_structurally(self) -> None:
+        """Pre-title drafting/reasoning/meta preamble is dropped structurally."""
+        raw = (
+            "I'll draft the report now.\n"
+            "Analyze User Input: parse the request.\n"
+            "Draft - Section by Section: assemble markdown.\n"
+            "Final Sanity Check: everything looks fine.\n\n"
+            + self._report()
+        )
+        out = sanitize_llm_report(raw)
+        assert out.startswith("# Analysis of Employee Travel Policy")
+        assert "Draft" not in out
+        assert "Analyze User Input" not in out
+        assert "Final Sanity Check" not in out
+        assert "[EVIDENCE:1]" in out
+        assert out == self._report().rstrip("\n")
+
+    def test_trailing_review_polish_resulting_output_cropped(self) -> None:
+        """Exact new production failure: report + 'Review against Constraints:'
+        + 'Final Polish:' + 'Resulting Output:' trailing block is removed."""
+        leaked = self._report() + (
+            "\nReview against Constraints:\n"
+            "- Does it start with #? Yes.\n"
+            "- Are meta-comments removed? Yes.\n"
+            "- Are facts invented? No, facts come from Evidence 1.\n"
+            "- Is it Markdown? Yes.\n"
+            "- Are all claims traced? Yes.\n"
+            "- Does it end with Evidence Register? Yes.\n\n"
+            "Final Polish:\n"
+            "The draft looks solid. It meets all constraints.\n"
+            "Everything looks good.\n\n"
+            "Resulting Output:\n"
+            "Output ONLY the finished report? Yes.\n"
+            "Never invent facts? Yes, all facts come from Evidence 1.\n"
+        )
+        out = sanitize_llm_report(leaked)
+        assert "Review against Constraints" not in out
+        assert "Final Polish" not in out
+        assert "Resulting Output" not in out
+        assert "The draft looks solid" not in out
+        assert "Everything looks good" not in out
+        assert "Output ONLY the finished report" not in out
+        assert "Never invent facts" not in out
+        assert out.startswith("# Analysis of Employee Travel Policy")
+        assert out.endswith("| [EVIDENCE:1] | policy.txt | owner, approval |")
+
+    def test_trailing_eval_prose_cropped(self) -> None:
+        """Trailing evaluative/self-confirmation prose is cropped structurally."""
+        raw = self._report() + (
+            "\nThis output meets all the constraints.\n"
+            "Ready.\n"
+            "Proceeds to publish.\n"
+        )
+        out = sanitize_llm_report(raw)
+        assert "meets all the constraints" not in out
+        assert "Ready." not in out
+        assert "Proceeds" not in out
+        assert out.startswith("# Analysis of Employee Travel Policy")
+
     def test_trailing_checklist_without_heading(self) -> None:
         raw = self._report() + (
             "\nDoes it start with #? Yes.\n"
@@ -578,6 +637,9 @@ class TestDeliverableUsesSanitizer:
         # Prompt now instructs the model to output ONLY the final report.
         assert "CRITICAL OUTPUT RULES" in captured["prompt"]
         assert "return only the final report" in captured["prompt"].lower()
+        # Prompt also forbids post-report validation/drafting sections.
+        assert "Review against Constraints" in captured["prompt"]
+        assert "Resulting Output" in captured["prompt"]
         # Sanitized output is stored (a valid delimiter row is present).
         assert "# Report" in content
         assert "| --- | --- | --- |" in content

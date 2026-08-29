@@ -804,6 +804,66 @@ _FENCE_RE = re.compile(r"^\s*(?:```+|~~~+)\s*[a-zA-Z0-9_\-+#.]*\s*$")
 # rendered report.
 _HTML_TAG_RE = re.compile(r"</?[a-zA-Z][a-zA-Z0-9]*[^>]*>")
 
+# Structural post-report / drafting-section markers: standalone lines
+# (optionally prefixed with markdown heading / bullet / bold markers and a
+# trailing colon) that label internal drafting/validation stages the model
+# sometimes appends AFTER the finished report (e.g. "Review against
+# Constraints:", "Final Polish:", "Resulting Output:"). These are matched only
+# as whole-line SECTION markers and only in structural context (after the
+# report) — a legitimate report heading that merely CONTAINS these words as a
+# small part of a longer title (e.g. "Verification of Claims") is never touched.
+_META_SECTION_RE = re.compile(
+    r"^\s*(?:#{1,6}\s*)?(?:[*\-+>]\s*)?\**\s*(?:"
+    r"review\s+against\s+constraints?"
+    r"|verification\s+against\s+constraints?"
+    r"|check\s+against\s+constraints?"
+    r"|verify\s+against\s+constraints?"
+    r"|constraint\s+checks?"
+    r"|constraint\s+verification"
+    r"|final\s+polish"
+    r"|final\s+sanity\s+checks?"
+    r"|final\s+checks?"
+    r"|final\s+review"
+    r"|final\s+quality\s+checks?"
+    r"|quality\s+checks?"
+    r"|self[\s-]*correction(?:\s*/?\s*verification)?"
+    r"|self[\s-]review"
+    r"|self[\s-]assessment"
+    r"|output\s+generation"
+    r"|final\s+output(?:\s+generation)?"
+    r"|resulting?\s+output"
+    r"|prompt\s+verification"
+    r"|response\s+verification"
+    r"|output\s+verification"
+    r"|validation(?:\s+(?:check|steps?))?"
+    r"|sanity\s+checks?"
+    r"|ready"
+    r"|proceed"
+    r")\s*:?\s*$",
+    re.IGNORECASE,
+)
+
+# Trailing evaluative / self-confirmation PROSE (not a heading) that the model
+# emits after the report, e.g. "The draft looks solid.", "It meets all
+# constraints.", "Everything looks good.", "Ready.", "Proceeds." Only treated
+# as a report terminator in the structural trailing context after the report
+# body, never globally.
+_TRAILING_EVAL_RE = re.compile(
+    r"^\s*(?:[*\-+>]\s*)?\**\s*(?:"
+    r"the\s+draft\s+(?:looks?|is)\s+\w+"
+    r"|(?:this\s+)?(?:draft|output|result|table)\s+looks?\s+\w+"
+    r"|(?:it|this|that)\s+(?:\w+\s+)*(?:looks?|seems?)\s+(?:good|solid|fine|clean|correct|great)"
+    r"|(?:it|this|that)\s+(?:\w+\s+)*meets?\s+all\s+(?:the\s+)?(?:constraints|requirements)"
+    r"|(?:it|this|that)\s+(?:\w+\s+)*matches?\s+all\s+(?:the\s+)?(?:constraints|requirements)"
+    r"|everything\s+looks?\s+(?:good|solid|fine|clean|correct)"
+    r"|all\s+(?:the\s+)?(?:constraints|requirements)\s+(?:are|were|is|was)?\s*(?:met|satisfied|fulfilled|satisfy|fulfil)"
+    r"|matches?\s+all\s+(?:the\s+)?(?:constraints|requirements)"
+    r"|ready"
+    r"|proceeds?"
+    r")\s*[.!]?\s*$",
+    re.IGNORECASE,
+)
+
 
 def _heading_level(line: str) -> int | None:
     m = re.match(r"^(#{1,6})\s+", line)
@@ -902,6 +962,70 @@ def _drop_leading_meta_preamble(text: str) -> str:
     ):
         return "\n".join(lines[start:])
     return text
+
+
+def _crop_intro_meta(text: str) -> str:
+    """Structural REPORT START: discard any pre-report drafting/reasoning
+    preamble and begin the deliverable at its first real heading.
+
+    The first heading that is NOT an internal meta/drafting marker (see
+    ``_META_SECTION_RE`` / ``_meta_heading_text``) is treated as the start of
+    the user-facing report; everything before it — reasoning, "Analyze User
+    Input", "Draft", "Final Sanity Check", plain prose — is dropped. A clean
+    report that begins directly with its ``# title`` is left untouched.
+    """
+    lines = text.split("\n")
+    start: int | None = None
+    for idx, line in enumerate(lines):
+        if _heading_level(line) is None:
+            continue
+        stripped = line.strip()
+        heading = re.sub(r"^#{1,6}\s*", "", stripped).strip().strip(": ")
+        if not heading:
+            continue  # a heading that carries no text -> not the report start
+        if (
+            _meta_heading_text(line) is not None
+            or _META_SECTION_RE.match(line)
+            or _TRAILING_EVAL_RE.match(line)
+        ):
+            continue  # still pre-report drafting/meta -> keep scanning
+        start = idx
+        break
+    if start is None:
+        return text
+    return "\n".join(lines[start:]).strip("\n")
+
+
+def _crop_trailing_meta(text: str) -> str:
+    """Structural REPORT END: truncate the deliverable at the first internal
+    drafting/validation marker that appears AFTER the report body.
+
+    Once a real ``# title`` has been seen, any later line that is an obvious
+    internal drafting/validation section heading (``_META_SECTION_RE``) or a
+    trailing evaluative confirmation line (``_TRAILING_EVAL_RE``) marks the end
+    of the user-facing report. Everything from that line onward (constraint
+    checks, final polish, "Resulting Output:", self-review prose, duplicated
+    reports) is internal LLM commentary and is dropped.
+
+    Legitimate report content — headings, findings, tables, evidence markers —
+    that does not match these anchored whole-line markers is preserved.
+    """
+    lines = text.split("\n")
+    end = len(lines)
+    title_seen = False
+    for idx, line in enumerate(lines):
+        if _title_norm(line) is not None:
+            title_seen = True
+            continue
+        if not title_seen:
+            continue
+        s = line.strip()
+        if not s:
+            continue
+        if _META_SECTION_RE.match(s) or _TRAILING_EVAL_RE.match(s):
+            end = idx
+            break
+    return "\n".join(lines[:end]).rstrip()
 
 
 def _make_table_delimiter(cols: int) -> str:
@@ -1222,21 +1346,30 @@ def sanitize_llm_report(text: str) -> str:
         deconstruct requirements, self-correction, etc.),
       - trailing self-review / self-audit commentary ("Final Review:",
         checklist Q&A lines) and any duplicated report,
-    and repairs Markdown tables so the Evidence Register renders as a valid
-    table.
+      - stray inline HTML tags (e.g. ``</track>``),
 
-    Legitimate report content — headings, findings, evidence markers,
-    tables, explanations — is preserved regardless of vocabulary.
+    and structurally bounds the deliverable as a single report artifact:
+      - anything before the first real report heading (drafting/reasoning
+        preamble) is discarded, and
+      - anything after the first post-report drafting/validation marker
+        ("Review against Constraints:", "Final Polish:", "Resulting Output:",
+        evaluative prose, etc.) is discarded.
+
+    Finally it repairs Markdown tables so the Evidence Register renders as a
+    valid table. Legitimate report content — headings, findings, evidence
+    markers, tables, explanations — is preserved regardless of vocabulary.
     """
     if not text or not isinstance(text, str) or not text.strip():
         return ""
     cleaned = _strip_code_fences(text)
     cleaned = _strip_reasoning_blocks(cleaned)
     cleaned = _strip_html_tags(cleaned)
+    cleaned = _crop_intro_meta(cleaned)
     cleaned = _drop_leading_meta_preamble(cleaned)
     cleaned = _remove_meta_headings(cleaned)
     cleaned = _strip_trailing_self_review(cleaned)
     cleaned = _strip_trailing_checklist(cleaned)
+    cleaned = _crop_trailing_meta(cleaned)
     cleaned = _strip_duplicate_report(cleaned)
     cleaned = _repair_markdown_tables(cleaned)
     return cleaned.strip("\n")

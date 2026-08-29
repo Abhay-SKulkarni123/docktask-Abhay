@@ -248,6 +248,12 @@ CRITICAL OUTPUT RULES:
 - Do NOT add internal section headings such as "Analyze User Input",
   "Draft - Section by Section", "Self-Correction/Verification", "Output
   Generation", "Final check", or "Ready". Those are forbidden in the output.
+- Do NOT append any post-report drafting or validation sections after the
+  report body — e.g. "Review against Constraints", "Constraint Check",
+  "Final Polish", "Final Review", "Self-Assessment", or "Resulting Output".
+  The report must END at its final section (the evidence register for this
+  task); nothing (no checks, no "the draft looks solid", no duplicated
+  report) may follow it.
 - Begin directly with the report title.
 
 Document summaries:
