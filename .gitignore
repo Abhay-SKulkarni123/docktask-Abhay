@@ -36,3 +36,7 @@ uploads/
 
 # Docker
 postgres-data/
+
+# Assignment reference material — never commit submission PDFs
+SuperDocs-Open-Task-List.pdf
+SuperDocs-Task-Engineer.pdf
