@@ -278,6 +278,155 @@ This policy (TRV-2026-01) becomes effective on August 1, 2026. [EVIDENCE:1]
         assert all(set(c.strip().replace(" ", "")) == {"-"} for c in cells)
         assert any("policy.txt" in ln and ln.strip().startswith("|") for ln in lines)
 
+    # ------------------------------------------------------------------
+    # Regression tests for the production leak: a trailing self-review
+    # block plus a duplicated report leaking past the sanitizer.
+    # ------------------------------------------------------------------
+
+    def _report(self) -> str:
+        return (
+            "# Analysis of Employee Travel Policy (TRV-2026-01)\n"
+            "## Executive Summary\n"
+            "Manager approval is required before business travel. [EVIDENCE:1]\n\n"
+            "## Findings\n"
+            "- The policy owner is People Operations. [EVIDENCE:1]\n\n"
+            "## Evidence Register\n\n"
+            "| Evidence ID | Description | Supported Findings |\n"
+            "| --- | --- | --- |\n"
+            "| [EVIDENCE:1] | policy.txt | owner, approval |\n"
+        )
+
+    def test_production_trailing_self_review_and_duplicate_removed(self) -> None:
+        """Exact production failure: report + 'Final Review' checklist + duplicate."""
+        leaked = self._report() + (
+            "\nFinal Review:\n"
+            "Does it start with #? Yes.\n"
+            "Are meta-comments? No.\n"
+            "Are markers used? Yes.\n"
+            "Is it Markdown? Yes.\n"
+            "Are facts invented? No.\n"
+            "Is the structure correct? Title, Exec Summary, Findings, "
+            "Evidence Register. Yes.\n\n"
+        ) + self._report()
+        out = sanitize_llm_report(leaked)
+        assert out.count("# Analysis of Employee Travel Policy") == 1
+        assert "Final Review" not in out
+        assert "Does it start with #" not in out
+        assert "Are meta-comments" not in out
+        assert "Are facts invented" not in out
+        assert "Is the structure correct" not in out
+        assert out.startswith("# Analysis of Employee Travel Policy (TRV-2026-01)")
+        assert "[EVIDENCE:1]" in out
+        assert "| [EVIDENCE:1] | policy.txt | owner, approval |" in out
+
+    def test_reasoning_block_then_report(self) -> None:
+        """Pattern A: reasoning +  response + final report."""
+        raw = " thinking\nLet me identify clauses.\n  response\n\n" + self._report()
+        out = sanitize_llm_report(raw)
+        assert "thinking" not in out.lower()
+        assert out.startswith("# Analysis of Employee Travel Policy")
+
+    def test_inline_reasoning_wrapper_removed(self) -> None:
+        raw = "thinking: draft the report now  response\n\n" + self._report()
+        out = sanitize_llm_report(raw)
+        assert "draft the report" not in out
+        assert out.startswith("# Analysis of Employee Travel Policy")
+
+    def test_angle_and_bracket_reasoning_wrappers(self) -> None:
+        for tag_open, tag_close in (
+            ("<thinking>", "</thinking>"),
+            ("<reasoning>", "</reasoning>"),
+            ("<scratchpad>", "</scratchpad>"),
+            ("[THINKING]", "[/THINKING]"),
+            ("[REASONING]", "[/REASONING]"),
+        ):
+            raw = f"{tag_open}\ninternal plan\n{tag_close}\n\n" + self._report()
+            out = sanitize_llm_report(raw)
+            assert "internal plan" not in out, tag_open
+            assert out.startswith("# Analysis of Employee Travel Policy"), tag_open
+
+    def test_report_then_trailing_meta_and_response(self) -> None:
+        """Pattern B: final report + trailing reasoning/meta review +  response."""
+        raw = self._report() + (
+            "\nFinal Review:\nDoes it start with #? Yes.\n\n  response"
+        )
+        out = sanitize_llm_report(raw)
+        assert "Final Review" not in out
+        assert "Does it start" not in out
+        assert "response" not in out
+        assert out.startswith("# Analysis of Employee Travel Policy")
+
+    def test_trailing_checklist_without_heading(self) -> None:
+        raw = self._report() + (
+            "\nDoes it start with #? Yes.\n"
+            "Are markers used? Yes.\n"
+            "Is it Markdown? Yes.\n"
+        )
+        out = sanitize_llm_report(raw)
+        assert "Does it start" not in out
+        assert "Are markers used" not in out
+        assert out.startswith("# Analysis of Employee Travel Policy")
+
+    def test_duplicate_report_collapsed(self) -> None:
+        """Pattern C: reasoning + final report + duplicated final report."""
+        raw = " thinking\nplan\n  response\n\n" + self._report() + "\n\n" + self._report()
+        out = sanitize_llm_report(raw)
+        assert out.count("# Analysis of Employee Travel Policy") == 1
+        assert "thinking" not in out.lower()
+
+    def test_clean_report_unchanged(self) -> None:
+        """Pattern D: a clean report remains unchanged."""
+        out = sanitize_llm_report(self._report())
+        assert out == self._report().rstrip("\n")
+
+    def test_evidence_markers_preserved_in_report(self) -> None:
+        """Pattern E: [EVIDENCE:N] markers remain unchanged."""
+        raw = "# Report\n## Findings\n1. Claim A [EVIDENCE:3]\n2. [EVIDENCE:1] [EVIDENCE:7]\n"
+        out = sanitize_llm_report(raw)
+        assert "[EVIDENCE:1]" in out
+        assert "[EVIDENCE:3]" in out
+        assert "[EVIDENCE:7]" in out
+
+    def test_valid_markdown_table_preserved(self) -> None:
+        """Pattern F: a valid Markdown table stays valid."""
+        raw = (
+            "# Report\n"
+            "## Evidence Register\n\n"
+            "| Evidence ID | Description |\n"
+            "| --- | --- |\n"
+            "| [EVIDENCE:1] | policy.txt |\n"
+        )
+        out = sanitize_llm_report(raw)
+        assert "| Evidence ID | Description |" in out
+        assert "| --- | --- |" in out
+        assert "| [EVIDENCE:1] | policy.txt |" in out
+
+    def test_legitimate_analysis_verification_headings_kept(self) -> None:
+        """Pattern G: headings containing 'Analysis'/'Verification' survive."""
+        raw = (
+            "# Engineering Report\n"
+            "## Verification of Claims\n"
+            "Claims were verified. [EVIDENCE:1]\n\n"
+            "## Analysis Methodology\n"
+            "We analyze the source documents.\n"
+        )
+        out = sanitize_llm_report(raw)
+        assert "## Verification of Claims" in out
+        assert "## Analysis Methodology" in out
+
+    def test_empty_and_none_input_safe(self) -> None:
+        """Pattern H: empty/None input stays safe."""
+        assert sanitize_llm_report(None) == ""
+        assert sanitize_llm_report("") == ""
+        assert sanitize_llm_report("   ") == ""
+
+    def test_unclosed_reasoning_wrapper_does_not_delete_report(self) -> None:
+        """A lone ' thinking' open tag must never delete the report."""
+        out = sanitize_llm_report(" thinking\ninternal planning\n" + self._report())
+        assert "internal planning" not in out
+        assert out.startswith("# Analysis of Employee Travel Policy")
+        assert "[EVIDENCE:1]" in out
+
 
 class TestDeliverableUsesSanitizer:
     def test_llm_deliverable_sanitizes_output(self, monkeypatch) -> None:

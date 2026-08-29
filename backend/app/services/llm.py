@@ -735,6 +735,18 @@ _REASONING_TAG = re.compile(
     re.IGNORECASE,
 )
 
+# A self-contained single-line reasoning wrapper, e.g.
+# "thinking: draft the report...  response" or
+# "planning... <scratchpad>...</scratchpad>". Only matched when a line BOTH
+# opens with a reasoning tag AND closes with one, so ordinary report prose
+# (even sentences containing "thinking") is never removed.
+_REASONING_INLINE_RE = re.compile(
+    r"^\s*(?:<|\[)?(?:thinking|reasoning|scratchpad|"
+    r"chain[- ]of[- ]thought)[\s:,.>-].*"
+    r"(?:</|\[/)?response(?:>|\])?\s*$",
+    re.IGNORECASE | re.DOTALL,
+)
+
 # Introspective self-eval commentary the model sometimes appends/prepends,
 # e.g. "*Wait, let me check the Evidence Register format.* ..." or
 # "*Result looks solid.*". Matched against the start of a line so legitimate
@@ -748,6 +760,33 @@ _INTROSPECT_RE = re.compile(
     r"|final\s+output\s+generation"
     r"|proceed\s+to\s+generate"
     r")",
+    re.IGNORECASE,
+)
+
+
+# Exact self-review / self-audit headings a model sometimes APPENDS after the
+# finished report (e.g. "Final Review:", "Output Review:", "Self-Correction
+# Checklist"). These are anchored compound phrases so a legitimate report
+# heading that merely CONTAINS "verification" or "review" (e.g. "Verification
+# of Claims", "Peer Review Summary") is never removed.
+_SELF_REVIEW_HEADING_RE = re.compile(
+    r"^\s*(?:#{1,6}\s*)?(?:"
+    r"final[\s-]*!?review|final\s+checks?|final\s+checklist|final\s+self[\s-]review|"
+    r"output[\s-]review|output\s+checks?|self[\s-]review|self[\s-]assessment|"
+    r"quality\s+(?:review|check|audit)|review\s+checklist|final\s+quality\s+check|"
+    r"final\s+verification\s+checklist|"
+    r"draft[\s-]checklist|output\s+verification|response\s+verification|"
+    r"verification\s+checklist"
+    r")\s*:?\s*$",
+    re.IGNORECASE,
+)
+
+# Self-audit Q&A checklist lines such as "Does it start with #? Yes." or
+# "*Are meta-comments? No.*". Applied only to a trailing run so legitimate
+# report sentences are never stripped.
+_CHKLIST_RE = re.compile(
+    r"^\s*(?:[*\-+>]\s*|\d+[.)]\s*)?\*?\s*(?:does|is|are|was|were|did|has|have|"
+    r"can|should|will|would|must)\b.*\?\s*(?:yes|no|true|false|n/?a)[.!]?\s*\*?\s*$",
     re.IGNORECASE,
 )
 
@@ -769,14 +808,25 @@ def _meta_heading_text(line: str) -> str | None:
 
 
 def _strip_reasoning_blocks(text: str) -> str:
-    """Remove explicit reasoning wrapper blocks (thinking/response etc.)."""
+    """Remove explicit reasoning wrapper blocks (thinking/response etc.).
+
+    Handles multi-line reasoning regions (`` thinking ...  response``),
+    single-line inline wrappers (``thinking: ...  response``), and stray
+    tag lines. If a reasoning block is never closed, only the reasoning
+    preamble is dropped — the actual report (from its ``# title`` onward) is
+    always preserved so an unclosed wrapper can never delete the deliverable.
+    """
     lines = text.split("\n")
     out: list[str] = []
     i = 0
     while i < len(lines):
         line = lines[i]
+        if _REASONING_INLINE_RE.match(line):
+            i += 1
+            continue
         if _REASONING_OPEN.match(line):
             # Consume the reasoning region up to its matching close tag.
+            start = i
             depth = 1
             i += 1
             while i < len(lines) and depth > 0:
@@ -785,6 +835,18 @@ def _strip_reasoning_blocks(text: str) -> str:
                 elif _REASONING_CLOSE.match(lines[i]):
                     depth -= 1
                 i += 1
+            closed = depth == 0
+            if closed:
+                continue  # whole block dropped
+            # Unclosed: never delete the report. Drop only the reasoning
+            # preamble, keeping from the first real report title onward.
+            for j in range(start + 1, len(lines)):
+                if _title_norm(lines[j]) is not None:
+                    out.extend(lines[j:])
+                    i = len(lines)
+                    break
+            else:
+                i = len(lines)  # no title -> all of it is reasoning
             continue
         # Drop stray reasoning-tag lines (e.g. a lone closing " response").
         if _REASONING_TAG.match(line):
@@ -970,6 +1032,95 @@ def _remove_meta_headings(text: str) -> str:
     return "\n".join(out)
 
 
+def _title_norm(line: str) -> str | None:
+    """Normalized (lowercased) report title text for a heading line, or None."""
+    lvl = _heading_level(line)
+    if lvl is None or lvl != 1:
+        return None
+    norm = re.sub(r"^#{1,6}\s*", "", line).strip().lower()
+    return norm or None
+
+
+def _strip_trailing_self_review(text: str) -> str:
+    """
+    Remove a self-review / self-audit block the model appends AFTER the final
+    report (e.g. "Final Review:" followed by a "Does it start with #? Yes."
+    checklist, and any duplicated report that trails it).
+
+    A block counts as self-review only when its exact heading matches
+    ``_SELF_REVIEW_HEADING_RE`` (anchored compound phrases) AND a real
+    ``# title`` report already appeared earlier in the text — so a legitimate
+    report that merely contains "review"/"verification" as part of a longer
+    heading is never touched.
+    """
+    lines = text.split("\n")
+    title_before = False
+    for idx, line in enumerate(lines):
+        if _title_norm(line) is not None:
+            title_before = True
+            continue
+        if title_before and _SELF_REVIEW_HEADING_RE.match(line.strip()):
+            # Drop this heading and everything after it (checklist, duplicate,
+            # stray structure). Only the real report remains.
+            return "\n".join(lines[:idx]).rstrip()
+    return text
+
+
+def _strip_trailing_checklist(text: str) -> str:
+    """
+    Drop a trailing run of self-audit checklist Q&A lines (allowing blank
+    lines between) even when they lack an explicit heading. Deferred until
+    every real report heading has been preserved, so only genuine trailing
+    commentary is removed.
+    """
+    lines = text.split("\n")
+    end = len(lines)
+    removed = 0
+    # Walk backwards: collect a suffix made of blank lines and checklist lines.
+    while end > 0:
+        j = end
+        while j > 0 and not lines[j - 1].strip():
+            j -= 1
+        if j == 0:
+            break
+        if _CHKLIST_RE.match(lines[j - 1]):
+            removed += 1
+            end = j - 1
+        else:
+            break
+    if removed >= 2 and end <= len(lines) - 1:
+        return "\n".join(lines[:end]).rstrip()
+    return text
+
+
+def _strip_duplicate_report(text: str) -> str:
+    """
+    Collapse a duplicated report: when the exact ``# title`` re-appears later,
+    truncate at the first repeat so only ONE report is delivered.
+    """
+    lines = text.split("\n")
+    title_lineno: int | None = None
+    title_norm: str | None = None
+    for idx, line in enumerate(lines):
+        norm = _title_norm(line)
+        if norm is not None:
+            title_lineno = idx
+            title_norm = norm
+            break
+    if title_lineno is None or not title_norm:
+        return text
+    for idx in range(title_lineno + 1, len(lines)):
+        ln = lines[idx]
+        # Match a re-stated title: as a `# heading`, or a bare line that
+        # normalizes to the same title (a repeated report).
+        norm = _title_norm(ln)
+        if (norm is not None and norm == title_norm) or (
+            ln.strip().lower() == title_norm
+        ):
+            return "\n".join(lines[:idx]).rstrip()
+    return text
+
+
 def _split_table_cells(line: str) -> list[str]:
     s = line.strip()
     if not s.startswith("|"):
@@ -1022,17 +1173,22 @@ def sanitize_llm_report(text: str) -> str:
       - leading "Here's a thinking process" preambles,
       - internal meta-process/drafting headings (output generation, ready,
         deconstruct requirements, self-correction, etc.),
+      - trailing self-review / self-audit commentary ("Final Review:",
+        checklist Q&A lines) and any duplicated report,
     and repairs Markdown tables so the Evidence Register renders as a valid
     table.
 
     Legitimate report content — headings, findings, evidence markers,
     tables, explanations — is preserved regardless of vocabulary.
     """
-    if not text or not isinstance(text, str):
-        return text or ""
+    if not text or not isinstance(text, str) or not text.strip():
+        return ""
     cleaned = _strip_reasoning_blocks(text)
     cleaned = _drop_leading_meta_preamble(cleaned)
     cleaned = _remove_meta_headings(cleaned)
+    cleaned = _strip_trailing_self_review(cleaned)
+    cleaned = _strip_trailing_checklist(cleaned)
+    cleaned = _strip_duplicate_report(cleaned)
     cleaned = _repair_markdown_tables(cleaned)
     return cleaned.strip("\n")
 
