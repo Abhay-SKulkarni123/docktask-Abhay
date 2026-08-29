@@ -1159,6 +1159,13 @@ const REASONING_INLINE_RE = /^\s*[<[/]*\s*(?:thinking|reasoning|scratchpad|chain
 // Introspective self-eval, e.g. "*Wait, let me check..." or "*Result looks solid.*".
 const INTROSPECT_RE = /^\s*(?:\*\s*)?(?:(?:wait|ok|hmm|so|now)[,!.]?\s+let\s+me\s+(?:check|verify|re-?check|review|confirm)|(?:result|output|draft|draft\s+table|table)\s+looks?\s+(?:solid|good|correct|right|fine|clean)|this\s+(?:looks|seems|is|matches)\s+(?:solid|good|correct|right|fine|consistent|clean|on\s+track)|matches\s+all\s+constraints|final\s+output\s+generation|proceed\s+to\s+generate)/i;
 
+// A fenced-code delimiter line (``` or ~~~, optionally with a language tag).
+// LLM providers occasionally wrap the whole report in a code fence; the report
+// is Markdown, not code, so these wrapper lines must be removed or the
+// renderer shows the raw report (with `| ... |` pipes) instead of formatted
+// content.
+const FENCE_RE = /^\s*(?:```+|~~~+)\s*[a-zA-Z0-9_\-+#.]*\s*$/;
+
 function headingLevel(line) {
   const m = /^(#{1,6})\s+/.exec(String(line || "").trim());
   return m ? m[1].length : null;
@@ -1171,7 +1178,12 @@ function titleNorm(line) {
 }
 
 function stripReasoningBlock(text) {
-  const lines = String(text || "").split("\n");
+  const lines = String(text || "")
+    .split("\n")
+    // Drop fenced-code wrapper lines (``` / ~~~) that some LLMs wrap the whole
+    // report in, so the inner Markdown renders as a deliverable instead of raw
+    // code (with `| ... |` pipes shown verbatim).
+    .filter((l) => !FENCE_RE.test(l));
 
   // 0) Normalize any tab-separated (TSV) block into a pipe table FIRST so a
   //    legacy-registered Evidence Register with tabs renders as a real table

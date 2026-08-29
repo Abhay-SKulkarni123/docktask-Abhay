@@ -427,6 +427,74 @@ This policy (TRV-2026-01) becomes effective on August 1, 2026. [EVIDENCE:1]
         assert out.startswith("# Analysis of Employee Travel Policy")
         assert "[EVIDENCE:1]" in out
 
+    # ------------------------------------------------------------------
+    # Regression tests for the production code-fence leak: LLM wraps the
+    # whole deliverable in a fenced code block (``` ... ```), making the
+    # renderer show raw ``| ... |`` pipes instead of a formatted report.
+    # ------------------------------------------------------------------
+
+    def test_fenced_code_wrapper_stripped(self) -> None:
+        """A ``` ... ``` wrapper around the whole report is unwrapped to Markdown."""
+        raw = (
+            "```\n"
+            "# Employee Travel Policy Analysis Report\n"
+            "## Executive Summary\n"
+            "Manager approval is required. [EVIDENCE:1]\n\n"
+            "## Evidence Register\n"
+            "| Evidence ID | Source | Supported Findings |\n"
+            "| --- | --- | --- |\n"
+            "| [EVIDENCE:1] | policy.txt | approval |\n"
+            "```\n"
+        )
+        out = sanitize_llm_report(raw)
+        assert "```" not in out
+        assert out.startswith("# Employee Travel Policy Analysis Report")
+        assert "## Executive Summary" in out
+        # The inner Markdown (heading + table + markers) survives.
+        assert "| Evidence ID | Source | Supported Findings |" in out
+        assert "| [EVIDENCE:1] | policy.txt | approval |" in out
+        assert "[EVIDENCE:1]" in out
+
+    def test_fenced_wrapper_with_language_tag_stripped(self) -> None:
+        """A ```markdown opening fence (language tag) is also stripped."""
+        raw = (
+            "```markdown\n"
+            + self._report()
+            + "\n```\n"
+        )
+        out = sanitize_llm_report(raw)
+        assert "```" not in out
+        assert out.startswith("# Analysis of Employee Travel Policy")
+        assert "| Evidence ID | Description | Supported Findings |" in out
+
+    def test_tilde_fenced_wrapper_stripped(self) -> None:
+        """A ~~~ ... ~~~ wrapper is unwrapped to Markdown."""
+        raw = (
+            "~~~\n"
+            "# Tilde Report\n"
+            "## Findings\n"
+            "1. Claim. [EVIDENCE:1]\n"
+            "~~~\n"
+        )
+        out = sanitize_llm_report(raw)
+        assert "~~~" not in out
+        assert out.startswith("# Tilde Report")
+        assert "[EVIDENCE:1]" in out
+
+    def test_stray_trailing_fence_removed(self) -> None:
+        """A lone trailing fence (no closing pair) does not leave an empty code box."""
+        raw = self._report() + "\n```\n"
+        out = sanitize_llm_report(raw)
+        assert "```" not in out
+        assert out.startswith("# Analysis of Employee Travel Policy")
+        assert out.rstrip().endswith("| [EVIDENCE:1] | policy.txt | owner, approval |")
+
+    def test_legitimate_markdown_without_fence_unchanged(self) -> None:
+        """A clean report with no fence lines is not altered by fence stripping."""
+        out = sanitize_llm_report(self._report())
+        assert "```" not in out
+        assert out == self._report().rstrip("\n")
+
 
 class TestDeliverableUsesSanitizer:
     def test_llm_deliverable_sanitizes_output(self, monkeypatch) -> None:

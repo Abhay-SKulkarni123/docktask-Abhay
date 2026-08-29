@@ -791,6 +791,14 @@ _CHKLIST_RE = re.compile(
 )
 
 
+# A fenced-code delimiter line such as ``` or ~~~ (optionally carrying a
+# language tag on the opening line). LLM providers occasionally wrap the ENTIRE
+# deliverable in a markdown code fence; the report itself is Markdown, not code,
+# so these wrapper lines must be removed or the renderer shows the raw report
+# (with ``| ... |`` pipes / ``** ... **``) instead of a formatted deliverable.
+_FENCE_RE = re.compile(r"^\s*(?:```+|~~~+)\s*[a-zA-Z0-9_\-+#.]*\s*$")
+
+
 def _heading_level(line: str) -> int | None:
     m = re.match(r"^(#{1,6})\s+", line)
     return len(m.group(1)) if m else None
@@ -1121,6 +1129,25 @@ def _strip_duplicate_report(text: str) -> str:
     return text
 
 
+def _strip_code_fences(text: str) -> str:
+    """Remove fenced-code delimiter lines the LLM sometimes wraps the whole
+    report in (```` ``` ```` ... ```` ``` ```` / ``~~~ ... ~~~``).
+
+    The deliverable is Markdown, not code. A fence wrapper (or a stray,
+    unbalanced fence line) would otherwise make the renderer show the report —
+    or a trailing empty code box — as raw text instead of a formatted
+    deliverable. Removing the delimiter lines unwraps the inner Markdown so
+    headings, lists, and tables render normally.
+    """
+    lines = text.split("\n")
+    out: list[str] = []
+    for line in lines:
+        if _FENCE_RE.match(line):
+            continue
+        out.append(line)
+    return "\n".join(out)
+
+
 def _split_table_cells(line: str) -> list[str]:
     s = line.strip()
     if not s.startswith("|"):
@@ -1169,6 +1196,8 @@ def sanitize_llm_report(text: str) -> str:
     Sanitize LLM-generated report text for user-facing delivery.
 
     Removes:
+      - fenced-code wrapper lines (```` ``` ```` / ``~~~``) the model wraps the
+        whole report in, so the deliverable renders as Markdown instead of code,
       - explicit reasoning blocks ( thinking/ response, reasoning wrappers),
       - leading "Here's a thinking process" preambles,
       - internal meta-process/drafting headings (output generation, ready,
@@ -1183,7 +1212,8 @@ def sanitize_llm_report(text: str) -> str:
     """
     if not text or not isinstance(text, str) or not text.strip():
         return ""
-    cleaned = _strip_reasoning_blocks(text)
+    cleaned = _strip_code_fences(text)
+    cleaned = _strip_reasoning_blocks(cleaned)
     cleaned = _drop_leading_meta_preamble(cleaned)
     cleaned = _remove_meta_headings(cleaned)
     cleaned = _strip_trailing_self_review(cleaned)
