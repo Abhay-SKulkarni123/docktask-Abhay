@@ -19,6 +19,7 @@ Built ON SuperDocs: uses the SuperDocs API for document editing and export.
 
 from __future__ import annotations
 
+import difflib
 import json
 import logging
 import re
@@ -33,6 +34,23 @@ from backend.app.services.superdocs_client import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+# Lines that are SOP document metadata (revision, version, document id,
+# effective date, ownership/approval, etc.) rather than procedural content.
+# These never become training deltas on their own — the revision number is
+# shown in the packet header instead.
+_METADATA_LINE_RE = re.compile(
+    r"^\s*(?:revision|rev|version|document\s+id|doc\s+id|effective\s+date|"
+    r"owner|approved\s+by|approval|issue\s+date|status|date)\b.*$",
+    re.IGNORECASE,
+)
+
+# Section headings that provide structure/context for the content that follows.
+# A top-level numbered heading looks like "1. Purpose", "4. Frequency".
+_TOP_LEVEL_HEADING_RE = re.compile(r"^\s*(\d+)\s*\.\s+(.+?)\s*$")
+# A markdown heading looks like "## Purpose", "### Cleaning Procedure".
+_MD_HEADING_RE = re.compile(r"^\s*#{1,6}\s+(.+?)\s*$")
 
 
 @dataclass
@@ -70,44 +88,185 @@ class SOPRevisionAnalyzer:
         new_text: str,
     ) -> list[SOPDelta]:
         """
-        Extract the differences between two SOP versions.
+        Extract the semantic differences between two SOP versions.
 
-        Uses a line-by-line diff to identify added, removed, and
-        modified sections.
+        Documents are first split into sections by their headings; content is
+        compared *within* the matching section using line alignment, so a line
+        that merely shifts position (because content was inserted/removed
+        elsewhere) is never reported as a change to unrelated content.
+
+        The following are excluded from the training deltas:
+          - document metadata (revision number, document id, owner, ...) which
+            is surfaced via the packet header rather than as a procedural
+            change,
+          - section headings (they provide context, not standalone changes),
+          - blank lines / formatting.
+
+        Contiguous line changes inside one section are merged into a single
+        semantic delta (added / removed / modified) with the section as
+        context.
         """
-        old_lines = old_text.splitlines()
-        new_lines = new_text.splitlines()
+        old_sections = self._parse_sections(old_text)
+        new_sections = self._parse_sections(new_text)
+
+        old_by_num = {sec["num"]: sec for sec in old_sections}
+        new_by_num = {sec["num"]: sec for sec in new_sections}
+
+        # A stable document order: prefer the new revision's order, but keep
+        # any removed-only section at roughly its original position.
+        old_index = {sec["num"]: i for i, sec in enumerate(old_sections)}
+        new_index = {sec["num"]: i for i, sec in enumerate(new_sections)}
+
+        sections = list(old_by_num.keys() | new_by_num.keys())
+        sections.sort(
+            key=lambda num: new_index.get(num, float("inf")),
+        )
+        removed_only = [num for num in sections if num not in new_by_num]
 
         deltas: list[SOPDelta] = []
 
-        # Simple diff: find lines that differ
-        max_lines = max(len(old_lines), len(new_lines))
+        for num in sections:
+            os_ = old_by_num.get(num)
+            ns_ = new_by_num.get(num)
+            title = (ns_ or os_)["title"]
 
-        for i in range(max_lines):
-            old_line = old_lines[i] if i < len(old_lines) else None
-            new_line = new_lines[i] if i < len(new_lines) else None
-
-            if old_line != new_line:
-                # Determine change type
-                if old_line is None:
-                    change_type = "added"
-                elif new_line is None:
-                    change_type = "removed"
-                else:
-                    change_type = "modified"
-
-                # Try to identify the section
-                section = self._identify_section(new_line or old_line or "")
-
+            if os_ is None:
+                # Entire section added in the new revision.
+                content = "\n".join(ns_["content"]) or None
                 deltas.append(SOPDelta(
-                    section=section,
-                    old_text=old_line,
-                    new_text=new_line,
-                    change_type=change_type,
-                    line_number=i + 1,
+                    section=self._section_label(num, title),
+                    old_text=None,
+                    new_text=content,
+                    change_type="added",
                 ))
+            elif ns_ is None:
+                # Entire section removed in the new revision.
+                content = "\n".join(os_["content"]) or None
+                deltas.append(SOPDelta(
+                    section=self._section_label(num, title),
+                    old_text=content,
+                    new_text=None,
+                    change_type="removed",
+                ))
+            else:
+                deltas.extend(self._diff_section(num, os_, ns_))
+
+        # Move removed-only sections back to their old document position so the
+        # delta list reads in document order regardless of the new layout.
+        deltas.sort(
+            key=lambda d: (
+                new_index.get(self._num_from_label(d.section), float("inf")),
+                old_index.get(self._num_from_label(d.section), float("inf")),
+            )
+        )
 
         return deltas
+
+    @staticmethod
+    def _num_from_label(section: str) -> str | None:
+        """Recover a section number from a formatted label like 'Section 3 — x'."""
+        match = re.match(r"Section\s+(\d+)\s*—", section)
+        return match.group(1) if match else None
+
+    def _parse_sections(self, text: str) -> list[dict[str, Any]]:
+        """Split SOP text into ordered sections with their content lines.
+
+        Returns a list of ``{"num", "title", "content"}`` where ``num`` is the
+        top-level heading number (``None`` for a preamble before the first
+        heading) and ``content`` is the list of non-blank, non-metadata
+        procedure lines under that heading.
+        """
+        sections: list[dict[str, Any]] = []
+        current: dict[str, Any] = {"num": None, "title": "", "content": []}
+
+        def flush() -> None:
+            if current["num"] is not None or current["content"]:
+                sections.append(current)
+            return None
+
+        for raw in text.splitlines():
+            line = raw.strip()
+            if not line:
+                continue  # ignore blank lines / formatting
+            md = _MD_HEADING_RE.match(line)
+            top = _TOP_LEVEL_HEADING_RE.match(line)
+            if md:
+                flush()
+                current = {
+                    "num": None,
+                    "title": md.group(1).strip().rstrip("."),
+                    "content": [],
+                }
+            elif top:
+                flush()
+                current = {
+                    "num": top.group(1),
+                    "title": top.group(2).strip().rstrip("."),
+                    "content": [],
+                }
+            elif _METADATA_LINE_RE.match(line):
+                continue  # skip metadata (revision, owner, ...)
+            else:
+                current["content"].append(line)
+        flush()
+
+        return sections
+
+    def _diff_section(
+        self,
+        num: str | None,
+        os_: dict[str, Any],
+        ns_: dict[str, Any],
+    ) -> list[SOPDelta]:
+        """Diff the procedure lines inside one matched section.
+
+        Uses ``difflib.SequenceMatcher`` alignment so inserted/removed lines
+        elsewhere in the section do not turn unchanged lines into false
+        "modified" deltas. Contiguous line edits are folded into a single
+        semantic delta.
+        """
+        old_lines = os_["content"]
+        new_lines = ns_["content"]
+        label = self._section_label(num, ns_["title"])
+
+        matcher = difflib.SequenceMatcher(None, old_lines, new_lines, autojunk=False)
+        out: list[SOPDelta] = []
+        for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+            if tag == "equal":
+                continue
+            old_blk = old_lines[i1:i2]
+            new_blk = new_lines[j1:j2]
+            if tag == "replace":
+                out.append(SOPDelta(
+                    section=label,
+                    old_text="\n".join(old_blk) if old_blk else None,
+                    new_text="\n".join(new_blk) if new_blk else None,
+                    change_type="modified",
+                ))
+            elif tag == "delete":
+                out.append(SOPDelta(
+                    section=label,
+                    old_text="\n".join(old_blk) if old_blk else None,
+                    new_text=None,
+                    change_type="removed",
+                ))
+            elif tag == "insert":
+                out.append(SOPDelta(
+                    section=label,
+                    old_text=None,
+                    new_text="\n".join(new_blk) if new_blk else None,
+                    change_type="added",
+                ))
+        return out
+
+    def _section_label(self, num: str | None, title: str) -> str:
+        """Format a human section label for a delta, preserving context."""
+        if num is not None:
+            if title:
+                return f"Section {num} — {title}"
+            return f"Section {num}"
+        # Preamble content (before any heading) genuinely has no section.
+        return title or "General"
 
     def _identify_section(self, line: str) -> str:
         """Try to identify which section a line belongs to."""
@@ -191,11 +350,15 @@ class TrainingPacketGenerator:
         new_sop_text: str,
         revision_number: str | None = None,
         diagram_url: str | None = None,
+        deltas: list[SOPDelta] | None = None,
     ) -> TrainingPacket:
         """
         Generate a complete training packet for a specific role.
 
-        The handout covers ONLY the deltas, not the full SOP.
+        The handout covers ONLY the deltas, not the full SOP.  ``deltas`` may
+        be supplied by the caller so every role and the summary counts are
+        derived from the SAME canonical revision comparison; when omitted it is
+        computed here from ``old_sop_text`` / ``new_sop_text``.
         """
         if not old_sop_text.strip():
             raise ValueError("old_sop_text must not be empty")
@@ -209,7 +372,8 @@ class TrainingPacketGenerator:
         if revision_number is None:
             revision_number = self._analyzer.extract_revision_number(new_sop_text)
 
-        deltas = self._analyzer.extract_deltas(old_sop_text, new_sop_text)
+        if deltas is None:
+            deltas = self._analyzer.extract_deltas(old_sop_text, new_sop_text)
 
         if not deltas:
             # No changes detected
@@ -234,7 +398,7 @@ class TrainingPacketGenerator:
         )
 
         # Generate quiz based on deltas
-        quiz = self._generate_quiz(role, deltas)
+        quiz = self._generate_quiz(role, deltas, revision_number)
 
         # Generate attestation form
         attestation = self._generate_attestation(role, revision_number)
@@ -332,19 +496,20 @@ class TrainingPacketGenerator:
         self,
         role: str,
         deltas: list[SOPDelta],
+        revision_number: str,
     ) -> list[dict[str, Any]]:
-        """Generate quiz questions based on the deltas."""
+        """Generate quiz questions grounded in the actual semantic deltas."""
         questions: list[dict[str, Any]] = []
 
-        for i, delta in enumerate(deltas[:5]):  # Max 5 questions
+        for delta in deltas[:5]:  # Max 5 delta questions
             if delta.change_type == "added":
-                question = f"What is the new requirement in {delta.section}?"
+                question = f"What new requirement was added in {delta.section}?"
                 answer = delta.new_text or "See the handout"
             elif delta.change_type == "modified":
-                question = f"What changed in {delta.section}?"
+                question = f"What is the new requirement in {delta.section}?"
                 answer = delta.new_text or "See the handout"
             elif delta.change_type == "removed":
-                question = f"What was removed from {delta.section}?"
+                question = f"What requirement was removed from {delta.section}?"
                 answer = delta.old_text or "See the handout"
             else:
                 continue
@@ -355,9 +520,11 @@ class TrainingPacketGenerator:
                 "type": "short_answer",
             })
 
-        # Add a general question
+        # Add a summary question about the total number of changes.
         questions.append({
-            "question": f"How many changes were made in Revision {deltas[0].section if deltas else 'N/A'}?",
+            "question": (
+                f"How many requirements changed in Revision {revision_number}?"
+            ),
             "answer": str(len(deltas)),
             "type": "number",
         })
@@ -469,6 +636,11 @@ class SOPTrainingPacketService:
         """
         Generate training packets for all specified roles.
 
+        The revision is compared ONCE and the resulting canonical delta list
+        is shared by every role packet, their summary counts, and the quiz —
+        so the operator handout, supervisor handout, and API ``delta_count``
+        always agree.
+
         Returns a dict mapping role name to TrainingPacket.
         """
         if not old_sop_text.strip():
@@ -479,6 +651,11 @@ class SOPTrainingPacketService:
         if roles is None:
             roles = list(self._generator.ROLES.keys())
 
+        # Single canonical revision comparison used across all role packets.
+        self._last_deltas = self._generator._analyzer.extract_deltas(
+            old_sop_text, new_sop_text
+        )
+
         packets: dict[str, TrainingPacket] = {}
 
         for role in roles:
@@ -488,10 +665,16 @@ class SOPTrainingPacketService:
                 new_sop_text=new_sop_text,
                 revision_number=revision_number,
                 diagram_url=diagram_url,
+                deltas=self._last_deltas,
             )
             packets[role] = packet
 
         return packets
+
+    @property
+    def canonical_deltas(self) -> list[SOPDelta]:
+        """The canonical delta list for the most recent comparison."""
+        return list(getattr(self, "_last_deltas", []))
 
     def export_to_superdocs(
         self,

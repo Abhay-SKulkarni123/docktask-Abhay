@@ -84,13 +84,9 @@ def generate_training_packet(
             detail=str(exc),
         ) from exc
 
-    # Count deltas from the first packet's handout to estimate change count.
-    from backend.app.services.sop_training_packet import SOPRevisionAnalyzer
-
-    analyzer = SOPRevisionAnalyzer()
-    deltas = analyzer.extract_deltas(
-        payload.old_sop_text, payload.new_sop_text
-    )
+    # delta_count comes from the SAME canonical delta list that generated the
+    # handouts/quizzes, so the summary counts always match the displayed deltas.
+    delta_count = len(service.canonical_deltas)
 
     # Use any packet's revision number for the top-level response.
     first_packet = next(iter(packets.values()))
@@ -111,6 +107,6 @@ def generate_training_packet(
 
     return TrainingPacketResponse(
         packets=role_responses,
-        delta_count=len(deltas),
+        delta_count=delta_count,
         revision_number=first_packet.revision_number,
     )

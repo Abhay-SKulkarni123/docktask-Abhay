@@ -646,3 +646,308 @@ def test_training_packet_endpoint_delta_count_matches() -> None:
     data = response.json()
     expected = len(analyzer.extract_deltas(OLD_SOP, NEW_SOP))
     assert data["delta_count"] == expected
+
+
+# =========================================================================
+# 5. Semantic SOP diff behavior (Task 2 quality pass)
+# =========================================================================
+#
+# Fixtures isolating each case: metadata, headings, additions, removals,
+# modifications, inserted lines, multiple sections.
+
+SOP_REVISION_ONLY_OLD = """\
+SOP-900: Handling Procedure
+Revision 2
+
+1. Purpose
+Define material handling steps.
+"""
+
+SOP_REVISION_ONLY_NEW = """\
+SOP-900: Handling Procedure
+Revision 3
+
+1. Purpose
+Define material handling steps.
+"""
+
+SOP_CONTENT_OLD = """\
+1. Setup
+Load the machine.
+
+2. Steps
+Step A.
+Step B.
+"""
+
+SOP_CONTENT_ADD = """\
+1. Setup
+Load the machine.
+
+2. Steps
+Step A.
+Step B.
+Step C. Pre-inspect the belt.
+"""
+
+SOP_CONTENT_REMOVE = """\
+1. Setup
+Load the machine.
+
+2. Steps
+Step A.
+Step B.
+Step C. Pre-inspect the belt.
+"""
+
+SOP_CONTENT_MOD = """\
+1. Setup
+Load the machine.
+
+2. Steps
+Step A.
+Step B.
+"""
+
+SOP_INSERT_SHIFT_OLD = """\
+1. Setup
+Load the machine.
+
+2. Steps
+Step A.
+Step B.
+"""
+
+SOP_INSERT_SHIFT_NEW = """\
+1. Setup
+Load the machine.
+Calibrate the sensor.
+
+2. Steps
+Step A.
+Step B.
+"""
+
+# Multiple sections with changes in several places.
+MULTI_OLD = """\
+SOP-777: Packing Procedure
+Revision 10
+
+1. Scope
+Warehouse staff.
+
+2. Packing
+Wrap the item in bubble wrap.
+
+3. Sealing
+Seal with tape.
+
+4. Labeling
+Attach the shipping label.
+"""
+
+MULTI_NEW = """\
+SOP-777: Packing Procedure
+Revision 11
+
+1. Scope
+Warehouse staff and shift leads.
+
+2. Packing
+Wrap the item in bubble wrap and padding.
+
+3. Sealing
+Seal with reinforced tape.
+Apply fragile sticker.
+
+4. Labeling
+Attach the shipping label.
+"""
+
+
+def _deltas(old, new):
+    from backend.app.services.sop_training_packet import SOPRevisionAnalyzer
+    return SOPRevisionAnalyzer().extract_deltas(old, new)
+
+
+def test_a_revision_number_change_is_not_a_delta() -> None:
+    """A metadata revision-number change must not become a procedural delta."""
+    assert _deltas(SOP_REVISION_ONLY_OLD, SOP_REVISION_ONLY_NEW) == []
+
+
+def test_b_section_headings_are_not_standalone_deltas() -> None:
+    """Headings present in both revisions must not appear as deltas."""
+    deltas = _deltas(SOP_CONTENT_MOD, SOP_CONTENT_ADD)
+    # The only change is the added step under '2. Steps'; the headings never
+    # become deltas.
+    assert "Section 1 — Setup" not in {
+        d.section for d in deltas if d.change_type != "added"
+    }
+    assert all("—" not in (d.old_text or "") for d in deltas)
+
+
+def test_b2_heading_text_change_not_a_delta() -> None:
+    """Renumbering/reusing a heading (same position) alone yields no delta."""
+    old = "1. Scope\nAll staff.\n"
+    new = "1. Scope\nAll staff.\n"
+    assert _deltas(old, new) == []
+
+
+def test_c_one_modified_sentence_is_one_modified_delta() -> None:
+    """A single changed sentence inside a section is ONE modified delta."""
+    old = "1. Steps\nStep A.\nStep B.\n"
+    new = "1. Steps\nStep A.\nStep B2 (updated).\n"
+    deltas = _deltas(old, new)
+    modified = [d for d in deltas if d.change_type == "modified"]
+    assert len(modified) == 1
+    assert "Step B" in (modified[0].old_text or "")
+    assert "Step B2" in (modified[0].new_text or "")
+
+
+def test_d_new_requirement_is_one_added_delta() -> None:
+    """A newly added requirement becomes exactly ONE added delta."""
+    deltas = _deltas(SOP_CONTENT_OLD, SOP_CONTENT_ADD)
+    added = [d for d in deltas if d.change_type == "added"]
+    assert len(added) == 1
+    assert "Pre-inspect the belt" in (added[0].new_text or "")
+
+
+def test_e_removed_requirement_is_one_removed_delta() -> None:
+    """A removed requirement becomes exactly ONE removed delta."""
+    deltas = _deltas(SOP_CONTENT_REMOVE, SOP_CONTENT_OLD)
+    removed = [d for d in deltas if d.change_type == "removed"]
+    assert len(removed) == 1
+    assert "Step C" in (removed[0].old_text or "")
+    assert removed[0].new_text is None
+
+
+def test_f_inserted_line_does_not_modify_unrelated_lines() -> None:
+    """Inserting a line earlier must not turn unchanged lines into 'modified'."""
+    deltas = _deltas(SOP_INSERT_SHIFT_OLD, SOP_INSERT_SHIFT_NEW)
+    # The only real change is the added calibration line under Section 1.
+    assert not [d for d in deltas if d.change_type == "modified"]
+    added = [d for d in deltas if d.change_type == "added"]
+    assert len(added) == 1
+    assert "Calibrate the sensor" in (added[0].new_text or "")
+
+
+def test_g_section_context_is_preserved() -> None:
+    """Each delta retains the section/context it belongs to."""
+    deltas = _deltas(MULTI_OLD, MULTI_NEW)
+    sections = {d.section for d in deltas}
+    assert "Section 1 — Scope" in sections
+    assert "Section 2 — Packing" in sections
+    assert "Section 3 — Sealing" in sections
+    assert not any(d.section == "General" for d in deltas)
+
+
+def test_h_summary_counts_match_canonical_deltas() -> None:
+    """Operator handout counts must equal the canonical delta counts."""
+    from backend.app.services.sop_training_packet import SOPTrainingPacketService
+
+    svc = SOPTrainingPacketService()
+    packets = svc.generate_training_packet(
+        OLD_SOP, NEW_SOP, revision_number="4", roles=["operator"]
+    )
+    canonical = svc.canonical_deltas
+
+    added = sum(1 for d in canonical if d.change_type == "added")
+    removed = sum(1 for d in canonical if d.change_type == "removed")
+    modified = sum(1 for d in canonical if d.change_type == "modified")
+
+    handout = packets["operator"].handout_content
+    assert f"- **{added}** new requirement(s) added" in handout
+    assert f"- **{removed}** requirement(s) removed" in handout
+    assert f"- **{modified}** requirement(s) modified" in handout
+    assert len(canonical) == added + removed + modified
+
+
+def test_i_operator_handout_derived_from_canonical_deltas() -> None:
+    """The operator handout reflects the corrected semantic deltas only."""
+    from backend.app.services.sop_training_packet import SOPTrainingPacketService
+
+    svc = SOPTrainingPacketService()
+    packets = svc.generate_training_packet(
+        OLD_SOP, NEW_SOP, revision_number="4", roles=["operator"]
+    )
+    handout = packets["operator"].handout_content
+
+    # Include each substantive change with its section context...
+    assert "CHANGED: Section 2 — Scope" in handout
+    assert "CHANGED: Section 3 — Procedure" in handout
+    assert "NEW: Section 3 — Procedure" in handout
+    assert "CHANGED: Section 4 — Frequency" in handout
+    # ...and never any metadata like a 'Revision' line as a change.
+    assert "Revision 3" not in handout
+
+
+def test_j_supervisor_handout_derived_from_canonical_deltas() -> None:
+    """The supervisor handout uses the same semantic deltas with training notes."""
+    from backend.app.services.sop_training_packet import SOPTrainingPacketService
+
+    svc = SOPTrainingPacketService()
+    packets = svc.generate_training_packet(
+        OLD_SOP, NEW_SOP, revision_number="4", roles=["supervisor"]
+    )
+    handout = packets["supervisor"].handout_content
+
+    assert "MODIFIED: Section 2 — Scope" in handout
+    assert "MODIFIED: Section 4 — Frequency" in handout
+    assert "Training notes" in handout
+
+
+def test_k_quiz_questions_correspond_to_real_deltas() -> None:
+    """Every quiz question is grounded in a real semantic delta."""
+    from backend.app.services.sop_training_packet import SOPTrainingPacketService
+
+    svc = SOPTrainingPacketService()
+    packets = svc.generate_training_packet(
+        OLD_SOP, NEW_SOP, revision_number="4", roles=["operator"]
+    )
+    canonical = svc.canonical_deltas
+    questions = packets["operator"].quiz_questions
+
+    # Delta questions + one summary question.
+    delta_questions = [q for q in questions if q["type"] == "short_answer"]
+    assert len(delta_questions) == min(len(canonical), 5)
+
+    # Every delta question references a specific section context (never 'General').
+    for q in delta_questions:
+        assert "General" not in q["question"]
+        assert "Section" in q["question"]
+
+    # The summary question uses the actual revision number.
+    summary = [q for q in questions if q["type"] == "number"]
+    assert len(summary) == 1
+    assert "Revision 4" in summary[0]["question"]
+    assert summary[0]["answer"] == str(len(canonical))
+
+
+def test_l_api_response_shape_remains_compatible() -> None:
+    """The deployed frontend contract (packets/delta_count/revision_number) is stable."""
+    client = _client()
+    response = client.post(
+        "/training-packet",
+        json={
+            "old_sop_text": OLD_SOP,
+            "new_sop_text": NEW_SOP,
+            "revision_number": "4",
+        },
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert set(data) >= {"packets", "delta_count", "revision_number"}
+    assert data["revision_number"] == "4"
+    for packet in data["packets"]:
+        assert set(packet) >= {
+            "role",
+            "revision_number",
+            "handout_content",
+            "quiz_questions",
+            "attestation_content",
+        }
+        assert "What Changed" in packet["handout_content"]
+        for q in packet["quiz_questions"]:
+            assert set(q) >= {"question", "answer", "type"}
+    # The semantic OLD/NEW fixture: 1 added, 0 removed, 3 modified.
+    assert data["delta_count"] == 4
