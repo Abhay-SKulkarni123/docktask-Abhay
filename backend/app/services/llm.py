@@ -172,16 +172,58 @@ def _embedding_provider_config() -> tuple[str, str, str]:
     return "", "", ""
 
 
+# Phrases that signal a DAILY token budget has been exhausted, e.g. Groq's
+# "Rate limit reached for model `x` on tokens per day (TPD): Limit ...",
+# "you exceeded your current daily usage limits", or "tokens per day".
+# Unlike a transient per-minute/second rate limit, an exhausted daily quota
+# will NOT recover within a retry window, so retrying is wasted work — the
+# caller should fall back to deterministic generation immediately.
+_DAILY_LIMIT_HINTS = (
+    "tokens per day",
+    "tokens/day",
+    "per day",
+    "daily limit",
+    "daily token",
+    "daily usage",
+    "per-day",
+    "(tpd)",
+)
+
+# Phrases that indicate a genuinely transient rate limit (per-minute/second/
+# per-request), which retries with backoff CAN resolve.
+_TRANSIENT_LIMIT_HINTS = (
+    "per min",
+    "per minute",
+    "/min",
+    "(tpm)",
+    "(rpm)",
+    "per second",
+    "per request",
+)
+
+
+def _is_daily_quota_exhausted(message: str) -> bool:
+    """True when an error message indicates a daily (TPD) token budget has been
+    exhausted, as opposed to a transient per-minute rate limit."""
+    lowered = message.lower()
+    if "daily" in lowered or "per day" in lowered or "tokens per day" in lowered:
+        # Never misclassify a transient per-minute/per-second limit as daily.
+        if any(hint in lowered for hint in _TRANSIENT_LIMIT_HINTS):
+            return False
+        return True
+    return any(hint in lowered for hint in _DAILY_LIMIT_HINTS)
+
+
 def _is_retryable_llm_error(exception: BaseException) -> bool:
     """
     Determine whether an LLM provider error is retryable.
 
-    Permanent failures (insufficient quota, auth errors, invalid key)
-    are NOT retried — they fail immediately so the system can fall back
-    to deterministic heuristics without wasting time.
+    Permanent failures (insufficient quota, daily token-budget exhaustion,
+    auth errors, invalid key) are NOT retried — they fail immediately so the
+    system can fall back to deterministic heuristics without wasting time.
 
-    Transient failures (rate limits, server errors, network issues)
-    ARE retried with backoff.
+    Transient failures (per-minute rate limits, server errors, network
+    issues) ARE retried with backoff.
     """
     from openai import APIStatusError, AuthenticationError, RateLimitError
 
@@ -194,6 +236,19 @@ def _is_retryable_llm_error(exception: BaseException) -> bool:
         body_str = str(body).lower() if body else ""
         # insufficient_quota is permanent — do not retry
         if "insufficient_quota" in msg or "insufficient_quota" in body_str:
+            logger.warning(
+                "LLM provider quota is exhausted (insufficient_quota); "
+                "using deterministic fallback"
+            )
+            return False
+        # A daily (TPD) token budget that is exhausted will not recover within
+        # a retry window — surface it clearly and fall back instead of hammering
+        # the provider with redundant retries.
+        if _is_daily_quota_exhausted(msg) or _is_daily_quota_exhausted(body_str):
+            logger.warning(
+                "LLM provider rate limit exhausted (daily token quota / TPD); "
+                "using deterministic fallback"
+            )
             return False
         return True  # transient rate limit — retry
 

@@ -95,6 +95,32 @@ def _make_auth_error(
     )
 
 
+def _make_groq_daily_limit_error(
+    message: str = (
+        "Rate limit reached for model `qwen/qwen3.6-27b` organization "
+        "`org-xxxx` on tokens per day (TPD): Limit 200000, Used 200000, "
+        "Requested 42. Please try again in 24h. "
+        "code: rate_limit_exceeded"
+    ),
+    error_type: str = "rate_limit_exceeded",
+) -> Exception:
+    """Create a mock OpenAI RateLimitError modelling Groq's daily (TPD) budget
+    exhaustion — the error that must NOT be retried."""
+    from openai import RateLimitError
+
+    request = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
+    response = httpx.Response(
+        429,
+        request=request,
+        json={"error": {"message": message, "type": error_type, "code": error_type}},
+    )
+    return RateLimitError(
+        message=message,
+        response=response,
+        body={"error": {"message": message, "type": error_type, "code": error_type}},
+    )
+
+
 class TestRetryPredicate(unittest.TestCase):
     """Test the _is_retryable_llm_error predicate."""
 
@@ -146,6 +172,28 @@ class TestRetryPredicate(unittest.TestCase):
 
     def test_generic_exception_is_retryable(self) -> None:
         exc = RuntimeError("Something unexpected")
+        assert _is_retryable_llm_error(exc) is True
+
+    def test_daily_token_limit_not_retryable(self) -> None:
+        """A 429 reporting daily (TPD) token exhaustion must NOT be retried."""
+        exc = _make_groq_daily_limit_error()
+        assert _is_retryable_llm_error(exc) is False
+
+    def test_daily_usage_limit_not_retryable(self) -> None:
+        """'you exceeded your current daily usage limits' is not retryable."""
+        exc = _make_rate_limit_error(
+            "You exceeded your current daily usage limits.",
+            error_type="rate_limit_exceeded",
+        )
+        assert _is_retryable_llm_error(exc) is False
+
+    def test_per_minute_limit_is_retryable(self) -> None:
+        """A per-minute Groq-style rate limit stays retryable (transient)."""
+        exc = _make_rate_limit_error(
+            "Rate limit reached for model `qwen/qwen3.6-27b` on tokens per "
+            "minute (TPM): Limit 8000. code: rate_limit_exceeded",
+            error_type="rate_limit_exceeded",
+        )
         assert _is_retryable_llm_error(exc) is True
 
 
@@ -267,6 +315,94 @@ class TestLLMTransientRetry(unittest.TestCase):
             result = client.chat([{"role": "user", "content": "test"}])
 
             assert mock_create.call_count == 2
+            assert result.text == "ok"
+
+
+class TestDailyTokenExhaustionNoRetry(unittest.TestCase):
+    """Test that daily (TPD) token exhaustion fails immediately with no retry,
+    then the caller falls back to the deterministic path."""
+
+    @patch("backend.app.services.llm.settings")
+    def test_chat_daily_token_limit_no_retry(self, mock_settings: MagicMock) -> None:
+        """A Groq daily-limit 429 must call the API exactly once (no retry)."""
+        mock_settings.openai_api_key = "test-key"
+
+        client = _OpenAIClient()
+
+        tpd_error = _make_groq_daily_limit_error()
+
+        with patch.object(
+            client._client.chat.completions, "create", side_effect=tpd_error
+        ) as mock_create:
+            with self.assertRaises(Exception):
+                client.chat([{"role": "user", "content": "test"}])
+
+            # No retries — daily exhaustion is permanent.
+            assert mock_create.call_count == 1
+
+    @patch("backend.app.services.llm.settings")
+    def test_embed_daily_token_limit_no_retry(self, mock_settings: MagicMock) -> None:
+        """Same no-retry guarantee for the embeddings path."""
+        mock_settings.openai_api_key = "test-key"
+
+        client = _OpenAIClient()
+
+        tpd_error = _make_groq_daily_limit_error()
+
+        with patch.object(
+            client._client.embeddings, "create", side_effect=tpd_error
+        ) as mock_create:
+            with self.assertRaises(Exception):
+                client.embed(["test text"])
+
+            assert mock_create.call_count == 1
+
+    def test_analyze_text_falls_back_on_daily_limit(self) -> None:
+        """End-to-end: a daily-limit 429 on the real client (which performs no
+        retries) falls back to deterministic analysis."""
+        from backend.app.services.analysis import analyze_text
+
+        with patch(
+            "backend.app.services.analysis.is_llm_available", return_value=True
+        ):
+            with patch(
+                "backend.app.services.analysis.get_llm_client"
+            ) as mock_get_client:
+                mock_client = MagicMock()
+                mock_client.chat.side_effect = _make_groq_daily_limit_error()
+                mock_get_client.return_value = mock_client
+
+                result = analyze_text("The delivery date is 2026-12-31.")
+
+                assert result["summary"] is not None
+                assert result["word_count"] > 0
+                assert result["degraded"] is True
+
+
+class TestLLMSuccessPathUnchanged(unittest.TestCase):
+    """A healthy LLM request must return normally without extra attempts."""
+
+    @patch("backend.app.services.llm.settings")
+    def test_chat_success_single_call(self, mock_settings: MagicMock) -> None:
+        mock_settings.openai_api_key = "test-key"
+
+        client = _OpenAIClient()
+
+        mock_response = MagicMock()
+        mock_response.choices = [MagicMock()]
+        mock_response.choices[0].message.content = "ok"
+        mock_response.usage = MagicMock()
+        mock_response.usage.prompt_tokens = 5
+        mock_response.usage.completion_tokens = 3
+        mock_response.model = "test-model"
+        mock_response.id = "cmpl-test"
+
+        with patch.object(
+            client._client.chat.completions, "create", return_value=mock_response
+        ) as mock_create:
+            result = client.chat([{"role": "user", "content": "test"}])
+
+            assert mock_create.call_count == 1
             assert result.text == "ok"
 
 
