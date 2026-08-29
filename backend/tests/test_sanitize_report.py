@@ -517,6 +517,20 @@ This policy (TRV-2026-01) becomes effective on August 1, 2026. [EVIDENCE:1]
         assert out.rstrip().endswith("| [EVIDENCE:1] | policy.txt | owner, approval |")
         assert "Does the output" not in out
 
+    def test_stray_html_tags_stripped(self) -> None:
+        """A leaked HTML tag like ``</track>`` is removed from the report."""
+        raw = (
+            "# Analysis Report\n"
+            "## Findings\n"
+            "Approval is required </track> before travel. <track> extra.\n"
+            "More content. [EVIDENCE:1]\n"
+        )
+        out = sanitize_llm_report(raw)
+        assert "</track>" not in out
+        assert "<track" not in out
+        assert "Approval is required  before travel." in out
+        assert "[EVIDENCE:1]" in out
+
 
 class TestDeliverableUsesSanitizer:
     def test_llm_deliverable_sanitizes_output(self, monkeypatch) -> None:
@@ -568,3 +582,80 @@ class TestDeliverableUsesSanitizer:
         assert "# Report" in content
         assert "| --- | --- | --- |" in content
         assert "[EVIDENCE:1]" in content
+
+
+class TestEvidenceRegisterRebuild:
+    """The deliverable's Evidence Register is rebuilt from the DB so EVERY
+    evidence item across all source documents is listed — never a truncated
+    single-row table the model may have emitted."""
+
+    @staticmethod
+    def _item(i: int, filename: str, claim: str, excerpt: str):
+        from types import SimpleNamespace
+        return SimpleNamespace(
+            document=SimpleNamespace(filename=filename),
+            document_id=f"doc-{i}",
+            claim=claim,
+            excerpt=excerpt,
+        )
+
+    def test_rebuild_list_all_evidence_across_files(self) -> None:
+        from backend.app.services.deliverable_service import _rebuild_evidence_register
+
+        evidence = [
+            self._item(1, "policy.txt", "Policy ID is TRV-2026-01", "Excerpt one"),
+            self._item(2, "policy.txt", "Owner is People Ops", "Excerpt two"),
+            self._item(3, "travel-form.docx", "Approval required", "Excerpt three"),
+            self._item(4, "faq.md", "Effective date Aug 1 2026", "Excerpt four"),
+        ]
+        report = (
+            "# Travel Analysis\n"
+            "## Executive Summary\nBrief. [EVIDENCE:1]\n\n"
+            "## Evidence Register\n"
+            "| Evidence ID | x |\n"
+            "| --- | --- |\n"
+            "| [EVIDENCE:1] | only one row |\n"
+        )
+        out = _rebuild_evidence_register(report, evidence)
+        # Every evidence item across all files appears.
+        assert "[EVIDENCE:1]" in out and "[EVIDENCE:2]" in out
+        assert "[EVIDENCE:3]" in out and "[EVIDENCE:4]" in out
+        assert "policy.txt" in out and "travel-form.docx" in out and "faq.md" in out
+        # The LLM's partial single-row table is replaced, not merged alongside.
+        assert "only one row" not in out
+        # Properly formatted GFM table with the right number of data rows.
+        rows = [l for l in out.splitlines() if l.startswith("| ") and not l.startswith("| # ") and not l.startswith("| ---")]
+        assert len(rows) == 4
+
+    def test_rebuild_appends_register_when_missing(self) -> None:
+        from backend.app.services.deliverable_service import _rebuild_evidence_register
+
+        evidence = [self._item(1, "policy.txt", "Policy ID", "Excerpt")]
+        report = "# Travel Analysis\n## Executive Summary\nBrief.\n"
+        out = _rebuild_evidence_register(report, evidence)
+        assert "## Evidence Register" in out
+        assert "[EVIDENCE:1]" in out
+        assert "policy.txt" in out
+
+    def test_rebuild_preserves_sections_after_register(self) -> None:
+        from backend.app.services.deliverable_service import _rebuild_evidence_register
+
+        evidence = [
+            self._item(1, "policy.txt", "Policy ID", "Excerpt one"),
+            self._item(2, "travel-form.docx", "Approval required", "Excerpt two"),
+        ]
+        report = (
+            "# Travel Analysis\n"
+            "## Evidence Register\n"
+            "| Evidence ID | x |\n"
+            "| --- | --- |\n"
+            "| [EVIDENCE:1] | partial |\n"
+            "\n"
+            "## Key Findings\n"
+            "1. Approval required.\n"
+        )
+        out = _rebuild_evidence_register(report, evidence)
+        assert "## Key Findings" in out
+        assert "1. Approval required." in out
+        assert "[EVIDENCE:1]" in out and "[EVIDENCE:2]" in out
+        assert "partial" not in out

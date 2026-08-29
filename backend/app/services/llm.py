@@ -798,6 +798,12 @@ _CHKLIST_RE = re.compile(
 # (with ``| ... |`` pipes / ``** ... **``) instead of a formatted deliverable.
 _FENCE_RE = re.compile(r"^\s*(?:```+|~~~+)\s*[a-zA-Z0-9_\-+#.]*\s*$")
 
+# A stray inline HTML tag the model occasionally leaks into a deliverable
+# (e.g. a spurious ``</track>`` or ``<track>``). Markdown never uses such tags,
+# so removing them is safe and prevents raw ``<...>`` text from showing in the
+# rendered report.
+_HTML_TAG_RE = re.compile(r"</?[a-zA-Z][a-zA-Z0-9]*[^>]*>")
+
 
 def _heading_level(line: str) -> int | None:
     m = re.match(r"^(#{1,6})\s+", line)
@@ -1131,6 +1137,16 @@ def _strip_duplicate_report(text: str) -> str:
     return text
 
 
+def _strip_html_tags(text: str) -> str:
+    """Remove stray inline HTML tags (e.g. a spurious ``</track>`` or
+    ``<track>``) the model occasionally leaks into a deliverable.
+
+    Markdown never uses raw HTML tags, so dropping them is safe and keeps the
+    rendered report clean instead of showing literal ``<...>`` text.
+    """
+    return _HTML_TAG_RE.sub("", text)
+
+
 def _strip_code_fences(text: str) -> str:
     """Remove fenced-code delimiter lines the LLM sometimes wraps the whole
     report in (```` ``` ```` ... ```` ``` ```` / ``~~~ ... ~~~``).
@@ -1216,6 +1232,7 @@ def sanitize_llm_report(text: str) -> str:
         return ""
     cleaned = _strip_code_fences(text)
     cleaned = _strip_reasoning_blocks(cleaned)
+    cleaned = _strip_html_tags(cleaned)
     cleaned = _drop_leading_meta_preamble(cleaned)
     cleaned = _remove_meta_headings(cleaned)
     cleaned = _strip_trailing_self_review(cleaned)

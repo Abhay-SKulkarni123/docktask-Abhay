@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from typing import Any
 from uuid import UUID
 
@@ -122,6 +123,66 @@ def _deterministic_deliverable(
     return content, evidence_links
 
 
+def _evidence_source(item: Evidence) -> str:
+    """Best-effort source label for an evidence item (usually its filename)."""
+    doc = getattr(item, "document", None)
+    if doc is not None:
+        filename = (doc.filename or "").strip()
+        if filename:
+            return filename
+    return str(item.document_id)
+
+
+def _build_evidence_register(evidence: list[Evidence]) -> str:
+    """Build a complete ``## Evidence Register`` Markdown table from the run's
+    real evidence items, one row per item across all source documents.
+
+    The register is rebuilt deterministically from the database so the
+    deliverable ALWAYS lists every piece of supporting evidence — never a
+    truncated "only the first row" table the LLM may have emitted.
+    """
+    lines = [
+        "## Evidence Register",
+        "",
+        "| # | Evidence ID | Source Document | Claim | Excerpt |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for i, item in enumerate(evidence, start=1):
+        def _cell(value: str) -> str:
+            value = (value or "").replace("|", "\\|").replace("\n", " ").strip()
+            if len(value) > 200:
+                value = value[:200].rstrip() + "…"
+            return value
+        lines.append(
+            f"| {i} | [EVIDENCE:{i}] | {_cell(_evidence_source(item))} | "
+            f"{_cell(item.claim)} | {_cell(item.excerpt)} |"
+        )
+    return "\n".join(lines)
+
+
+def _rebuild_evidence_register(content: str, evidence: list[Evidence]) -> str:
+    """Replace (or append) the report's Evidence Register with the complete,
+    DB-backed register so every evidence item across all files is listed."""
+    if not evidence:
+        return content
+    register = _build_evidence_register(evidence)
+    heading = re.search(r"(?m)^##\s*Evidence\s+Register\s*$", content or "")
+    if not heading:
+        return (content.rstrip() + "\n\n" + register).strip("\n")
+    # Keep the prefix (everything before the register heading) and any content
+    # that comes AFTER a following heading; drop the LLM's (possibly partial)
+    # register table between the heading and that next heading / end of text.
+    start = heading.start()
+    rest = content[heading.end():]
+    next_head = re.search(r"(?m)^(?:#|##)\s+", rest)
+    prefix = content[:start].rstrip()
+    suffix = rest[next_head.start():].strip("\n") if next_head else ""
+    body = prefix + "\n\n" + register
+    if suffix:
+        body += "\n\n" + suffix
+    return body.strip("\n")
+
+
 def _llm_deliverable(
     documents: list[Document],
     evidence: list[Evidence],
@@ -225,6 +286,11 @@ evidence item supports each finding, where N is the evidence number.
     )
 
     content = sanitize_llm_report(result.text)
+
+    # Guarantee the Evidence Register lists EVERY evidence item across all
+    # source documents — never a truncated "only the first row" table the model
+    # may have emitted. The register is rebuilt from the database.
+    content = _rebuild_evidence_register(content, evidence)
 
     # Parse [EVIDENCE:N] markers to build evidence links
     import re
